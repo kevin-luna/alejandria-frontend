@@ -34,6 +34,9 @@ Interfaz web de **Alejandría**, un repositorio académico abierto y descentrali
 
 ```bash
 npm install
+cp src/environments/environment.example.ts src/environments/environment.ts
+cp src/environments/environment.development.example.ts src/environments/environment.development.ts
+# edita ambos archivos con tus valores (ver "Variables de entorno")
 npm start
 ```
 
@@ -41,7 +44,7 @@ La aplicación queda disponible en `http://localhost:4200/`.
 
 ## Variables de entorno
 
-Las configuraciones sensibles se declaran en `src/environments/environment.ts`:
+Las configuraciones se declaran en `src/environments/environment.ts` (build de producción, Sepolia) y `src/environments/environment.development.ts` (`ng serve`, red local de Hardhat). Ninguno se versiona: créalos a partir de las plantillas `*.example.ts` de la misma carpeta:
 
 | Variable | Descripción |
 |---|---|
