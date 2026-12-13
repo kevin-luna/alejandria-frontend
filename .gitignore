@@ -43,6 +43,7 @@ __screenshots__/
 .DS_Store
 Thumbs.db
 
-environments/
+src/environments/*
+!src/environments/*.example.ts
 .env
 .firebase
