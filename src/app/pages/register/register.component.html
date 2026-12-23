@@ -26,7 +26,7 @@
       <h2 class="section-title">Datos de la Publicación</h2>
 
       <mat-form-field appearance="outline" class="field-full">
-        <mat-label>Título *</mat-label>
+        <mat-label>Título</mat-label>
         <input matInput formControlName="title" placeholder="Ej. Análisis de redes neuronales aplicadas a…" class="uppercase-input" (blur)="normalizeField('title')" />
         @if (form.get('title')?.invalid && form.get('title')?.touched) {
           <mat-error>El título es obligatorio (mínimo 3 caracteres).</mat-error>
@@ -35,7 +35,7 @@
 
       <div class="field-row-2">
         <mat-form-field appearance="outline">
-          <mat-label>Tipo de Publicación *</mat-label>
+          <mat-label>Tipo de Publicación</mat-label>
           <mat-select formControlName="pubType">
             @for (type of publicationTypes; track type.value) {
               <mat-option [value]="type.value">{{ type.label }}</mat-option>
@@ -76,7 +76,7 @@
             <span class="author-index">{{ $index + 1 }}</span>
 
             <mat-form-field appearance="outline" class="author-name-field">
-              <mat-label>Nombre *</mat-label>
+              <mat-label>Nombre</mat-label>
               <input matInput formControlName="name" placeholder="Nombre completo del autor" class="uppercase-input" (blur)="normalizeAuthorName($index)" />
               @if (author.get('name')?.invalid && author.get('name')?.touched) {
                 <mat-error>El nombre es obligatorio.</mat-error>
@@ -169,7 +169,7 @@
 
       <!-- Hash fields -->
       <mat-form-field appearance="outline" class="field-full">
-        <mat-label>Hash SHA-256 del documento (bytes32) *</mat-label>
+        <mat-label>Hash SHA-256 del documento (bytes32)</mat-label>
         <input matInput formControlName="contentHash" placeholder="0x…" class="mono-input"
           (input)="onContentHashInput()" (blur)="checkHashManually()" />
         <mat-hint>32 bytes en hexadecimal: 0x seguido de 64 caracteres hex</mat-hint>
