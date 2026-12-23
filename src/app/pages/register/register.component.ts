@@ -279,7 +279,7 @@ export class RegisterComponent {
         ipfsHash:         ipfsHash ?? '',
         authorNames,
         registrant:       this.metamask.account()!,
-        registrationDate: new Date(),
+        registrationDate: res.registrationDate,
       });
       this.form.reset();
       this.resetAuthors();

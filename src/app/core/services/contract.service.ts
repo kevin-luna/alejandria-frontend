@@ -27,6 +27,7 @@ export interface RegisterParams {
 export interface RegisterResult {
   txHash: Hash;
   publicationId: bigint | null;
+  registrationDate: Date;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -154,6 +155,26 @@ export class ContractService {
       // ID extraction is best-effort
     }
 
-    return { txHash, publicationId };
+    const registrationDate = await this.getRegistrationDate(receipt.blockNumber, publicationId);
+
+    return { txHash, publicationId, registrationDate };
+  }
+
+  private async getRegistrationDate(blockNumber: bigint, publicationId: bigint | null): Promise<Date> {
+    try {
+      const block = await this.publicClient.getBlock({ blockNumber });
+      return new Date(Number(block.timestamp) * 1000);
+    } catch {
+      // fallback abajo
+    }
+    if (publicationId !== null) {
+      try {
+        const pub = await this.getPublication(publicationId);
+        return new Date(Number(pub.registrationDate) * 1000);
+      } catch {
+        // fallback abajo
+      }
+    }
+    return new Date();
   }
 }
