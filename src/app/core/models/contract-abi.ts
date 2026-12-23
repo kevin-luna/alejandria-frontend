@@ -84,6 +84,7 @@ export const ALEJANDRIA_ABI = [
   { type: 'error', name: 'PublicationInactive',           inputs: [{ name: 'id', type: 'uint256' }] },
   { type: 'error', name: 'ContentHashAlreadyRegistered',  inputs: [{ name: 'contentHash', type: 'bytes32' }] },
   { type: 'error', name: 'DoiAlreadyRegistered',          inputs: [{ name: 'doi', type: 'string' }] },
+  { type: 'error', name: 'CidAlreadyRegistered',          inputs: [{ name: 'cid', type: 'string' }] },
   { type: 'error', name: 'HashNotFound',                  inputs: [{ name: 'contentHash', type: 'bytes32' }] },
   { type: 'error', name: 'DoiNotFound',                   inputs: [{ name: 'doi', type: 'string' }] },
   { type: 'error', name: 'InvalidContentHash',            inputs: [] },

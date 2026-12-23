@@ -263,6 +263,8 @@ export class RegisterComponent {
   private parseContractError(msg: string): string {
     if (msg.includes('ContentHashAlreadyRegistered'))
       return 'Este documento ya fue registrado previamente (hash duplicado).';
+    if (msg.includes('CidAlreadyRegistered'))
+      return 'Este archivo de IPFS ya está asociado a otro registro (CID duplicado).';
     if (msg.includes('EmptyTitle'))
       return 'El título no puede estar vacío.';
     if (msg.includes('InvalidContentHash'))
