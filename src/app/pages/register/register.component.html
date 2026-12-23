@@ -129,7 +129,7 @@
           type="button"
           mat-stroked-button
           class="btn-upload"
-          [disabled]="uploadStep() === 'hashing' || uploadStep() === 'checking' || uploadStep() === 'uploading'"
+          [disabled]="isProcessingFile || isSubmitting"
           (click)="triggerFileInput(fileInput)"
         >
           <mat-icon>upload_file</mat-icon>
@@ -171,7 +171,7 @@
       <mat-form-field appearance="outline" class="field-full">
         <mat-label>Hash SHA-256 del documento (bytes32) *</mat-label>
         <input matInput formControlName="contentHash" placeholder="0x…" class="mono-input"
-          (blur)="checkHashManually()" />
+          (input)="onContentHashInput()" (blur)="checkHashManually()" />
         <mat-hint>32 bytes en hexadecimal: 0x seguido de 64 caracteres hex</mat-hint>
         @if (form.get('contentHash')?.invalid && form.get('contentHash')?.touched) {
           <mat-error>Debe ser un bytes32 válido (0x + 64 hex).</mat-error>
@@ -194,7 +194,7 @@
       <mat-form-field appearance="outline" class="field-full">
         <mat-label>CID de IPFS</mat-label>
         <input matInput formControlName="ipfsHash" placeholder="Qm… o bafk…" class="mono-input" />
-        <mat-hint>Identificador del archivo en la red IPFS</mat-hint>
+        <mat-hint>Se llena al subir el archivo. Es opcional si registras solo con el hash.</mat-hint>
       </mat-form-field>
     </section>
 
@@ -214,7 +214,7 @@
         type="submit"
         mat-flat-button
         class="btn-submit"
-        [disabled]="form.invalid || isBusy || !metamask.isConnected() || duplicateHash()"
+        [disabled]="!canSubmit"
       >
         @if (isSubmitting) {
           <mat-spinner diameter="20" />
@@ -224,6 +224,11 @@
         {{ submitStatusLabel }}
       </button>
 
+      @if (uploadFailed && !duplicateHash()) {
+        <p class="submit-hint">
+          La carga del documento falló. Vuelve a seleccionarlo o ingresa el hash manualmente para registrar sin IPFS.
+        </p>
+      }
       <p class="submit-hint">
         Al enviar, MetaMask solicitará tu firma para registrar la transacción en la blockchain.
       </p>

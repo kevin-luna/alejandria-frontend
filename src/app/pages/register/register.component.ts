@@ -87,8 +87,32 @@ export class RegisterComponent {
     return ['simulating', 'awaiting-wallet', 'mining'].includes(this.submitStep());
   }
 
+  /** El archivo seleccionado aún se está procesando (hash, verificación o subida a IPFS). */
+  get isProcessingFile(): boolean {
+    return ['hashing', 'checking', 'uploading'].includes(this.uploadStep());
+  }
+
+  /**
+   * El CID es opcional en el contrato (registro solo con hash manual), pero si el usuario
+   * seleccionó un archivo y su procesamiento falló, no se permite registrar con un CID vacío
+   * hasta que reintente la carga o capture el hash manualmente.
+   */
+  get uploadFailed(): boolean {
+    return this.uploadStep() === 'error';
+  }
+
   get isBusy(): boolean {
-    return this.isSubmitting || this.uploadStep() === 'checking' || this.checkingHash();
+    return this.isSubmitting || this.isProcessingFile || this.checkingHash();
+  }
+
+  get canSubmit(): boolean {
+    return (
+      this.form.valid &&
+      !this.isBusy &&
+      !this.uploadFailed &&
+      !this.duplicateHash() &&
+      this.metamask.isConnected()
+    );
   }
 
   private buildAuthorGroup(): FormGroup {
@@ -132,6 +156,8 @@ export class RegisterComponent {
     this.uploadStep.set('hashing');
     this.uploadError.set(null);
     this.duplicateHash.set(false);
+    // Evita conservar el CID de un archivo anterior si la nueva carga falla.
+    this.form.patchValue({ ipfsHash: '' });
 
     try {
       // Compute SHA-256 using the Web Crypto API
@@ -167,6 +193,18 @@ export class RegisterComponent {
     }
   }
 
+  /**
+   * El usuario editó el hash a mano: se abandona el flujo de archivo, de modo que el
+   * registro procede solo con el hash (sin CID), que el contrato acepta.
+   */
+  onContentHashInput(): void {
+    if (this.uploadStep() === 'idle') return;
+    this.uploadStep.set('idle');
+    this.uploadError.set(null);
+    this.selectedFileName.set(null);
+    this.form.patchValue({ ipfsHash: '' });
+  }
+
   async checkHashManually(): Promise<void> {
     const ctrl = this.form.get('contentHash');
     if (!ctrl || ctrl.invalid || !ctrl.value) return;
@@ -195,7 +233,7 @@ export class RegisterComponent {
   }
 
   async submit(): Promise<void> {
-    if (this.form.invalid || this.isSubmitting || this.duplicateHash() || this.checkingHash()) return;
+    if (this.form.invalid || this.isBusy || this.uploadFailed || this.duplicateHash()) return;
     if (!this.metamask.isConnected()) {
       this.submitError.set('Conecta tu wallet MetaMask antes de registrar.');
       return;
@@ -245,6 +283,8 @@ export class RegisterComponent {
       });
       this.form.reset();
       this.resetAuthors();
+      this.uploadStep.set('idle');
+      this.selectedFileName.set(null);
       this.router.navigate(['/certificado']);
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
