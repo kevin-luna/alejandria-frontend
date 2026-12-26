@@ -6,8 +6,14 @@ export class EnvService {
   readonly contractAddress: `0x${string}` = environment.contractAddress;
   readonly rpcUrl: string = environment.rpcUrl;
   readonly chainId: number = environment.chainId;
-  readonly pinataJwt: string = environment.pinataJwt;
   readonly pinataGatewayUrl: string = environment.pinataGatewayUrl;
+  /** Configuración web de Firebase (pública por diseño: no es un secreto). */
+  readonly firebase = environment.firebase;
+  readonly recaptchaEnterpriseSiteKey: string = environment.recaptchaEnterpriseSiteKey;
+  readonly functionsRegion: string = environment.functionsRegion;
+  /** `true` (genera uno nuevo) o un token ya registrado; solo para desarrollo local. */
+  readonly appCheckDebugToken: boolean | string =
+    (environment as { appCheckDebugToken?: boolean | string }).appCheckDebugToken ?? false;
 
   /** Nodo local de Hardhat (solo desarrollo). */
   get isLocalNetwork(): boolean {
