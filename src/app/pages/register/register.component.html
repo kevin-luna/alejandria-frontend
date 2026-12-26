@@ -112,7 +112,7 @@
       <h2 class="section-title">Documento</h2>
       <p class="section-hint">
         Sube el archivo para calcular automáticamente el hash SHA-256 y subir a IPFS,
-        o ingresa los valores manualmente.
+        o ingresa los valores manualmente. Tamaño máximo: {{ maxUploadLabel }}.
       </p>
 
       <!-- File picker -->
@@ -120,7 +120,7 @@
         #fileInput
         type="file"
         class="file-input-hidden"
-        accept=".pdf,.doc,.docx,.txt"
+        [accept]="acceptedFileTypes"
         (change)="onFileSelected($event)"
       />
 

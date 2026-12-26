@@ -16,7 +16,8 @@ import { MatDividerModule } from '@angular/material/divider';
 import { Router } from '@angular/router';
 import { ContractService } from '../../core/services/contract.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
-import { PinataService } from '../../core/services/pinata.service';
+import { PinataService, assertUploadSize, MAX_UPLOAD_LABEL } from '../../core/services/pinata.service';
+import { ACCEPT_ATTRIBUTE, assertAllowedFileType } from '../../core/models/allowed-file-types';
 import { TextNormalizer, type TextFieldKey } from '../../core/services/text-normalizer.service';
 import { CertificateStateService } from '../../core/services/certificate-state.service';
 import {
@@ -57,6 +58,8 @@ export class RegisterComponent {
     ([value, label]) => ({ value: Number(value) as PublicationType, label })
   );
 
+  readonly maxUploadLabel = MAX_UPLOAD_LABEL;
+  readonly acceptedFileTypes = ACCEPT_ATTRIBUTE;
   readonly uploadStep = signal<UploadStep>('idle');
   readonly uploadError = signal<string | null>(null);
   readonly selectedFileName = signal<string | null>(null);
@@ -160,6 +163,10 @@ export class RegisterComponent {
     this.form.patchValue({ ipfsHash: '' });
 
     try {
+      // Se valida antes de leer el archivo para no cargar en memoria archivos enormes.
+      assertAllowedFileType(file);
+      assertUploadSize(file);
+
       // Compute SHA-256 using the Web Crypto API
       const buffer = await file.arrayBuffer();
       const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);

@@ -5,12 +5,28 @@ import { EnvService } from './env.service';
 // Upload endpoint: https://uploads.pinata.cloud/v3/files
 // Response shape: { data: { cid: string, name: string, ... } }
 
+export const MAX_UPLOAD_BYTES = 100 * 1000 * 1000; // 100 MB
+export const MAX_UPLOAD_LABEL = '100 MB';
+
+export class FileTooLargeError extends Error {
+  constructor(readonly size: number) {
+    super(`El archivo pesa ${(size / 1_000_000).toFixed(1)} MB; el máximo permitido es ${MAX_UPLOAD_LABEL}.`);
+    this.name = 'FileTooLargeError';
+  }
+}
+
+export function assertUploadSize(file: Blob): void {
+  if (file.size > MAX_UPLOAD_BYTES) throw new FileTooLargeError(file.size);
+}
+
 @Injectable({ providedIn: 'root' })
 export class PinataService {
   private readonly env = inject(EnvService);
   private readonly uploadUrl = 'https://uploads.pinata.cloud/v3/files';
 
   async upload(file: File): Promise<string> {
+    assertUploadSize(file);
+
     const formData = new FormData();
     formData.append('file', file);
     formData.append('name', file.name);
