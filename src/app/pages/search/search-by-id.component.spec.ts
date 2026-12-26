@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { SearchByIdComponent } from './search-by-id.component';
+import { HttpRequestError, TimeoutError } from 'viem';
+import { SearchByIdComponent, isNetworkError } from './search-by-id.component';
+import { EnvService } from '../../core/services/env.service';
 import { ContractService } from '../../core/services/contract.service';
 import { MAX_UPLOAD_BYTES } from '../../core/services/pinata.service';
 
@@ -265,5 +267,95 @@ describe('SearchByIdComponent › huella a partir de un archivo', () => {
 
       expect(event.preventDefault).toHaveBeenCalled();
     });
+  });
+});
+
+describe('SearchByIdComponent › errores de conexión', () => {
+  const INFURA_URL = 'https://sepolia.infura.io/v3/clave-secreta';
+
+  function setup(env: { chainId: number; isLocalNetwork: boolean; networkName: string; rpcUrl: string }) {
+    const getPublication = vi.fn();
+    TestBed.configureTestingModule({
+      imports: [SearchByIdComponent],
+      providers: [
+        { provide: ContractService, useValue: { getPublication } },
+        { provide: EnvService, useValue: env },
+      ],
+    });
+    const component = TestBed.createComponent(SearchByIdComponent).componentInstance;
+    component.searchValue = '1';
+    return { component, getPublication };
+  }
+
+  const sepolia = { chainId: 11155111, isLocalNetwork: false, networkName: 'Sepolia', rpcUrl: INFURA_URL };
+  const local = { chainId: 31337, isLocalNetwork: true, networkName: 'Localhost', rpcUrl: 'http://127.0.0.1:8545' };
+
+  it('en Sepolia muestra un mensaje para el usuario, sin mencionar Hardhat ni la URL del RPC', async () => {
+    const { component, getPublication } = setup(sepolia);
+    getPublication.mockRejectedValue(new HttpRequestError({ url: INFURA_URL }));
+
+    await component.search();
+
+    expect(component.error()).toBe(
+      'No se pudo conectar con la red Sepolia. Revisa tu conexión a internet e inténtalo de nuevo en unos momentos.',
+    );
+    expect(component.error()).not.toContain('Hardhat');
+    expect(component.error()).not.toContain('127.0.0.1');
+    expect(component.error()).not.toContain('infura');
+  });
+
+  it('en la red local muestra el mensaje de desarrollo con la URL configurada', async () => {
+    const { component, getPublication } = setup(local);
+    getPublication.mockRejectedValue(new HttpRequestError({ url: local.rpcUrl }));
+
+    await component.search();
+
+    expect(component.error()).toBe(
+      'No se pudo conectar al nodo local. Verifica que Hardhat esté corriendo en http://127.0.0.1:8545.',
+    );
+  });
+
+  it('detecta el error de conexión aunque viem lo envuelva en otro error', async () => {
+    const { component, getPublication } = setup(sepolia);
+    const wrapped = new Error('The contract function "getPublication" reverted.', {
+      cause: new HttpRequestError({ url: INFURA_URL }),
+    });
+    getPublication.mockRejectedValue(wrapped);
+
+    await component.search();
+
+    expect(component.error()).toContain('No se pudo conectar con la red Sepolia');
+  });
+
+  it('una publicación inexistente sigue mostrando su propio mensaje', async () => {
+    const { component, getPublication } = setup(sepolia);
+    getPublication.mockRejectedValue(new Error('PublicationNotFound(1)'));
+
+    await component.search();
+
+    expect(component.error()).toBe('No existe ninguna publicación con el ID 1.');
+  });
+});
+
+describe('isNetworkError', () => {
+  it.each([
+    ['HttpRequestError de viem', new HttpRequestError({ url: 'https://rpc.example' })],
+    ['TimeoutError de viem', new TimeoutError({ body: {}, url: 'https://rpc.example' })],
+    ['fetch fallido (Chrome)', new TypeError('Failed to fetch')],
+    ['fetch fallido (Firefox)', new TypeError('NetworkError when attempting to fetch resource.')],
+    ['conexión rechazada', new Error('connect ECONNREFUSED 127.0.0.1:8545')],
+    ['error envuelto', new Error('outer', { cause: new Error('inner', { cause: new TypeError('Failed to fetch') }) })],
+  ])('reconoce %s', (_label, error) => {
+    expect(isNetworkError(error)).toBe(true);
+  });
+
+  it.each([
+    ['publicación inexistente', new Error('PublicationNotFound(1)')],
+    ['hash inexistente', new Error('HashNotFound(0x12)')],
+    ['error cualquiera', new Error('algo salió mal')],
+    ['valor que no es un error', 'texto'],
+    ['undefined', undefined],
+  ])('no confunde %s con un error de conexión', (_label, error) => {
+    expect(isNetworkError(error)).toBe(false);
   });
 });

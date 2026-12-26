@@ -9,6 +9,21 @@ export class EnvService {
   readonly pinataJwt: string = environment.pinataJwt;
   readonly pinataGatewayUrl: string = environment.pinataGatewayUrl;
 
+  /** Nodo local de Hardhat (solo desarrollo). */
+  get isLocalNetwork(): boolean {
+    return this.chainId === 31337;
+  }
+
+  get networkName(): string {
+    const names: Record<number, string> = {
+      1:        'Ethereum',
+      11155111: 'Sepolia',
+      17000:    'Holesky',
+      31337:    'Localhost',
+    };
+    return names[this.chainId] ?? 'Custom Network';
+  }
+
   get chainIdHex(): `0x${string}` {
     return `0x${this.chainId.toString(16)}`;
   }

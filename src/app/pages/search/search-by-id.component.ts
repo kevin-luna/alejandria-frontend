@@ -10,6 +10,7 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { MessageModule } from 'primeng/message';
 import { Publication } from '../../core/models/publication.model';
 import { ContractService } from '../../core/services/contract.service';
+import { EnvService } from '../../core/services/env.service';
 import { assertUploadSize, MAX_UPLOAD_LABEL } from '../../core/services/pinata.service';
 import { ACCEPT_ATTRIBUTE, assertAllowedFileType } from '../../core/models/allowed-file-types';
 import { sha256OfFile } from '../../core/models/file-hash';
@@ -39,6 +40,7 @@ const HASH_REGEX = /^0x[0-9a-fA-F]{64}$/;
 })
 export class SearchByIdComponent {
   private readonly contract = inject(ContractService);
+  private readonly env = inject(EnvService);
 
   readonly searchMode = signal<SearchMode>('id');
   searchValue = '';
@@ -210,12 +212,42 @@ export class SearchByIdComponent {
       return 'No existe ninguna publicación registrada con ese hash de contenido.';
     if (msg.includes('DoiNotFound'))
       return `No existe ninguna publicación registrada con el DOI "${raw}".`;
-    if (msg.includes('fetch') || msg.includes('network') || msg.includes('ECONNREFUSED'))
-      return 'No se pudo conectar al nodo local. Verifica que Hardhat esté corriendo en http://127.0.0.1:8545.';
+    if (isNetworkError(e)) return this.networkErrorMessage();
 
     console.error('[ContractService]', e);
     return 'Error inesperado al consultar el contrato. Revisa la consola para más detalles.';
   }
+
+  /**
+   * El mensaje de desarrollo (nodo local de Hardhat) solo se muestra en la red local. En
+   * Sepolia u otra red pública no se menciona la URL del RPC, que puede incluir la clave
+   * del proveedor (por ejemplo, Infura).
+   */
+  private networkErrorMessage(): string {
+    if (this.env.isLocalNetwork)
+      return `No se pudo conectar al nodo local. Verifica que Hardhat esté corriendo en ${this.env.rpcUrl}.`;
+    return `No se pudo conectar con la red ${this.env.networkName}. Revisa tu conexión a internet e inténtalo de nuevo en unos momentos.`;
+  }
 }
 
 class ValidationError extends Error {}
+
+const NETWORK_ERROR_NAMES = new Set(['HttpRequestError', 'TimeoutError', 'WebSocketRequestError']);
+const NETWORK_ERROR_PATTERN = /HTTP request failed|Failed to fetch|NetworkError|ECONNREFUSED|took too long to respond/i;
+
+/**
+ * Detecta errores de conexión con el nodo RPC. viem envuelve el error original (por ejemplo,
+ * un HttpRequestError dentro de un ContractFunctionExecutionError), así que se revisa toda
+ * la cadena de `cause`.
+ */
+export function isNetworkError(e: unknown): boolean {
+  for (let err = e, depth = 0; err && depth < 10; depth++) {
+    if (err instanceof Error) {
+      if (NETWORK_ERROR_NAMES.has(err.name) || NETWORK_ERROR_PATTERN.test(err.message)) return true;
+      err = (err as { cause?: unknown }).cause;
+    } else {
+      return NETWORK_ERROR_PATTERN.test(String(err));
+    }
+  }
+  return false;
+}

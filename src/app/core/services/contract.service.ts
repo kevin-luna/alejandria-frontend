@@ -37,7 +37,7 @@ export class ContractService {
 
   private readonly chain = defineChain({
     id: this.env.chainId,
-    name: ({ 1: 'Ethereum', 11155111: 'Sepolia', 17000: 'Holesky', 31337: 'Localhost' } as Record<number, string>)[this.env.chainId] ?? 'Custom Network',
+    name: this.env.networkName,
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
     rpcUrls: {
       default: { http: [this.env.rpcUrl] },
