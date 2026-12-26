@@ -25,8 +25,9 @@ import {
   PublicationType,
 } from '../../core/models/publication.model';
 
-type UploadStep = 'idle' | 'hashing' | 'checking' | 'uploading' | 'done' | 'error';
-type SubmitStep = 'idle' | 'simulating' | 'awaiting-wallet' | 'mining' | 'done' | 'error';
+/** Procesamiento local del archivo al seleccionarlo (no incluye la subida a IPFS). */
+type UploadStep = 'idle' | 'hashing' | 'checking' | 'ready' | 'error';
+type SubmitStep = 'idle' | 'uploading' | 'simulating' | 'awaiting-wallet' | 'mining' | 'done' | 'error';
 
 const BYTES32_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
@@ -66,6 +67,15 @@ export class RegisterComponent {
   readonly duplicateHash = signal<boolean>(false);
   readonly checkingHash = signal<boolean>(false);
 
+  /**
+   * Archivo listo para subir. La subida a Pinata se hace en submit(), justo antes de la
+   * transacción, para no dejar archivos huérfanos si el usuario cambia de archivo o abandona
+   * el formulario (ver ARCHIVOS-HUERFANOS-PINATA.md).
+   */
+  private selectedFile: File | null = null;
+  /** CID ya obtenido para selectedFile; se reutiliza si la transacción falla y se reintenta. */
+  private uploadedCid: string | null = null;
+
   private readonly certState = inject(CertificateStateService);
   private readonly router    = inject(Router);
 
@@ -87,18 +97,18 @@ export class RegisterComponent {
   }
 
   get isSubmitting(): boolean {
-    return ['simulating', 'awaiting-wallet', 'mining'].includes(this.submitStep());
+    return ['uploading', 'simulating', 'awaiting-wallet', 'mining'].includes(this.submitStep());
   }
 
-  /** El archivo seleccionado aún se está procesando (hash, verificación o subida a IPFS). */
+  /** El archivo seleccionado aún se está procesando (validación, hash o verificación). */
   get isProcessingFile(): boolean {
-    return ['hashing', 'checking', 'uploading'].includes(this.uploadStep());
+    return ['hashing', 'checking'].includes(this.uploadStep());
   }
 
   /**
    * El CID es opcional en el contrato (registro solo con hash manual), pero si el usuario
-   * seleccionó un archivo y su procesamiento falló, no se permite registrar con un CID vacío
-   * hasta que reintente la carga o capture el hash manualmente.
+   * seleccionó un archivo y su procesamiento falló, no se permite registrar sin él hasta
+   * que elija otro archivo o capture el hash manualmente.
    */
   get uploadFailed(): boolean {
     return this.uploadStep() === 'error';
@@ -159,7 +169,9 @@ export class RegisterComponent {
     this.uploadStep.set('hashing');
     this.uploadError.set(null);
     this.duplicateHash.set(false);
-    // Evita conservar el CID de un archivo anterior si la nueva carga falla.
+    // Descarta el archivo y el CID anteriores: el nuevo archivo los reemplaza.
+    this.selectedFile = null;
+    this.uploadedCid = null;
     this.form.patchValue({ ipfsHash: '' });
 
     try {
@@ -176,7 +188,7 @@ export class RegisterComponent {
       const contentHash = `0x${hex}` as `0x${string}`;
       this.form.patchValue({ contentHash });
 
-      // Verify the hash is not already registered before uploading to IPFS
+      // Verifica que el hash no esté registrado antes de permitir el registro
       this.uploadStep.set('checking');
       const alreadyRegistered = await this.isHashRegistered(contentHash);
       if (alreadyRegistered) {
@@ -186,11 +198,9 @@ export class RegisterComponent {
         return;
       }
 
-      // Upload to Pinata
-      this.uploadStep.set('uploading');
-      const cid = await this.pinata.upload(file);
-      this.form.patchValue({ ipfsHash: cid });
-      this.uploadStep.set('done');
+      // La subida a Pinata se hace al registrar (submit), no aquí.
+      this.selectedFile = file;
+      this.uploadStep.set('ready');
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Error al procesar el archivo.';
       this.uploadError.set(msg);
@@ -209,6 +219,8 @@ export class RegisterComponent {
     this.uploadStep.set('idle');
     this.uploadError.set(null);
     this.selectedFileName.set(null);
+    this.selectedFile = null;
+    this.uploadedCid = null;
     this.form.patchValue({ ipfsHash: '' });
   }
 
@@ -247,6 +259,21 @@ export class RegisterComponent {
     }
 
     this.normalizeAllFields();
+    this.submitError.set(null);
+
+    // El documento se sube a IPFS ahora, justo antes de la transacción.
+    if (this.selectedFile && !this.uploadedCid) {
+      this.submitStep.set('uploading');
+      try {
+        this.uploadedCid = await this.pinata.upload(this.selectedFile);
+        this.form.patchValue({ ipfsHash: this.uploadedCid });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        this.submitError.set(`No se pudo subir el documento a IPFS: ${msg}`);
+        this.submitStep.set('error');
+        return;
+      }
+    }
 
     const { title, pubType, institution, doi, contentHash, ipfsHash, authors } =
       this.form.getRawValue();
@@ -259,7 +286,6 @@ export class RegisterComponent {
       .map((a) => (a && ADDRESS_PATTERN.test(a) ? (a as `0x${string}`) : ('0x0000000000000000000000000000000000000000' as `0x${string}`)));
 
     this.submitStep.set('awaiting-wallet');
-    this.submitError.set(null);
 
     try {
       const res = await this.contract.register(
@@ -292,6 +318,8 @@ export class RegisterComponent {
       this.resetAuthors();
       this.uploadStep.set('idle');
       this.selectedFileName.set(null);
+      this.selectedFile = null;
+      this.uploadedCid = null;
       this.router.navigate(['/certificado']);
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
@@ -328,6 +356,7 @@ export class RegisterComponent {
 
   get submitStatusLabel(): string {
     switch (this.submitStep()) {
+      case 'uploading':      return 'Subiendo documento a IPFS…';
       case 'simulating':     return 'Validando…';
       case 'awaiting-wallet': return 'Esperando MetaMask…';
       case 'mining':         return 'Minando transacción…';

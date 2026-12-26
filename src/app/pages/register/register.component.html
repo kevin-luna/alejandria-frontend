@@ -111,8 +111,8 @@
     <section class="form-section">
       <h2 class="section-title">Documento</h2>
       <p class="section-hint">
-        Sube el archivo para calcular automáticamente el hash SHA-256 y subir a IPFS,
-        o ingresa los valores manualmente. Tamaño máximo: {{ maxUploadLabel }}.
+        Selecciona el archivo para calcular automáticamente su hash SHA-256 (se sube a IPFS
+        al registrar), o ingresa el hash manualmente. Tamaño máximo: {{ maxUploadLabel }}.
       </p>
 
       <!-- File picker -->
@@ -146,13 +146,9 @@
               <mat-spinner diameter="18" />
               <span>Verificando si el documento ya está registrado…</span>
             }
-            @case ('uploading') {
-              <mat-spinner diameter="18" />
-              <span>Subiendo a IPFS…</span>
-            }
-            @case ('done') {
+            @case ('ready') {
               <mat-icon class="status-ok">check_circle</mat-icon>
-              <span>{{ selectedFileName() }} — subido correctamente</span>
+              <span>{{ selectedFileName() }} — listo; se subirá a IPFS al registrar</span>
             }
             @case ('error') {
               <mat-icon class="status-err">error</mat-icon>
@@ -194,7 +190,7 @@
       <mat-form-field appearance="outline" class="field-full">
         <mat-label>CID de IPFS</mat-label>
         <input matInput formControlName="ipfsHash" placeholder="bafy…" class="mono-input" />
-        <mat-hint>Se llena al subir el archivo. Es opcional si registras solo con el hash.</mat-hint>
+        <mat-hint>Se asigna al subir el archivo durante el registro. Es opcional si registras solo con el hash.</mat-hint>
       </mat-form-field>
     </section>
 
@@ -226,7 +222,7 @@
 
       @if (uploadFailed && !duplicateHash()) {
         <p class="submit-hint">
-          La carga del documento falló. Vuelve a seleccionarlo o ingresa el hash manualmente para registrar sin IPFS.
+          No se pudo procesar el documento. Selecciona otro archivo o ingresa el hash manualmente para registrar sin IPFS.
         </p>
       }
       <p class="submit-hint">
