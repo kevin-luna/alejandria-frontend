@@ -1,0 +1,269 @@
+import { TestBed } from '@angular/core/testing';
+import { SearchByIdComponent } from './search-by-id.component';
+import { ContractService } from '../../core/services/contract.service';
+import { MAX_UPLOAD_BYTES } from '../../core/services/pinata.service';
+
+// SHA-256 de referencia (FIPS 180-2 / NIST), calculados fuera de la app.
+const SHA256_ABC = '0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+const SHA256_EMPTY = '0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+
+function fileWithContent(content: string, name: string): File {
+  return new File([content], name);
+}
+
+/** Archivo pequeño que informa el tamaño indicado, sin reservar esa memoria. */
+function fileOfSize(size: number, name = 'tesis.pdf'): File {
+  const file = new File(['x'], name);
+  Object.defineProperty(file, 'size', { value: size });
+  return file;
+}
+
+function inputChangeEvent(files: File[]): { event: Event; input: HTMLInputElement } {
+  const input = document.createElement('input');
+  input.type = 'file';
+  Object.defineProperty(input, 'files', { value: files });
+  return { event: { target: input } as unknown as Event, input };
+}
+
+/** jsdom no implementa DragEvent ni DataTransfer: se simula lo que usa el componente. */
+function dragEvent(files: File[] = [], extra: Record<string, unknown> = {}) {
+  const event = {
+    preventDefault: vi.fn(),
+    dataTransfer: { files, dropEffect: 'none' },
+    currentTarget: null,
+    relatedTarget: null,
+    ...extra,
+  };
+  return event as typeof event & DragEvent;
+}
+
+describe('SearchByIdComponent › huella a partir de un archivo', () => {
+  let component: SearchByIdComponent;
+  let getByHash: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    getByHash = vi.fn().mockRejectedValue(new Error('HashNotFound'));
+    TestBed.configureTestingModule({
+      imports: [SearchByIdComponent],
+      providers: [{ provide: ContractService, useValue: { getByHash } }],
+    });
+    component = TestBed.createComponent(SearchByIdComponent).componentInstance;
+    component.onModeChange('hash');
+  });
+
+  function renderFileInput(): HTMLInputElement | null {
+    const fixture = TestBed.createComponent(SearchByIdComponent);
+    fixture.componentInstance.onModeChange('hash');
+    fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('input[type="file"]');
+  }
+
+  describe('cálculo de la huella', () => {
+    it('calcula el SHA-256 del archivo, lo pone en el campo y busca ese hash', async () => {
+      await component.searchByFile(fileWithContent('abc', 'abc.txt'));
+
+      expect(component.searchValue).toBe(SHA256_ABC);
+      expect(getByHash).toHaveBeenCalledWith(SHA256_ABC);
+      expect(component.hashedFileName()).toBe('abc.txt');
+    });
+
+    it('calcula el SHA-256 de un archivo vacío', async () => {
+      await component.searchByFile(fileWithContent('', 'vacio.txt'));
+
+      expect(getByHash).toHaveBeenCalledWith(SHA256_EMPTY);
+    });
+
+    it('muestra la publicación si el hash está registrado', async () => {
+      const publication = { id: 7n, title: 'TESIS' };
+      getByHash.mockResolvedValueOnce(publication);
+
+      await component.searchByFile(fileWithContent('abc', 'abc.txt'));
+
+      expect(component.publication()).toBe(publication);
+      expect(component.error()).toBeNull();
+    });
+
+    it('informa si el hash no está registrado', async () => {
+      await component.searchByFile(fileWithContent('abc', 'abc.txt'));
+
+      expect(component.publication()).toBeNull();
+      expect(component.error()).toBe('No existe ninguna publicación registrada con ese hash de contenido.');
+    });
+
+    it('al cambiar de modo descarta el archivo usado', async () => {
+      await component.searchByFile(fileWithContent('abc', 'abc.txt'));
+
+      component.onModeChange('doi');
+
+      expect(component.hashedFileName()).toBeNull();
+      expect(component.searchValue).toBe('');
+    });
+  });
+
+  describe('extensión del archivo', () => {
+    it('el selector de archivos solo ofrece los tipos admitidos', () => {
+      expect(renderFileInput()?.accept).toBe('.pdf,.doc,.docx,.txt,.epub,.pptx,.odt,.odp');
+    });
+
+    it.each(['tesis.pdf', 'articulo.doc', 'capitulo.docx', 'notas.txt', 'libro.epub', 'clase.pptx', 'ensayo.odt', 'clase.odp', 'TESIS.PDF'])(
+      'acepta %s',
+      async (name) => {
+        await component.searchByFile(fileWithContent('abc', name));
+
+        expect(getByHash).toHaveBeenCalledWith(SHA256_ABC);
+      },
+    );
+
+    it.each(['imagen.png', 'programa.exe', 'hoja.ods', 'sin-extension', 'tesis.pdf.exe'])(
+      'rechaza %s sin leerlo ni buscar',
+      async (name) => {
+        const file = fileWithContent('abc', name);
+        const readSpy = vi.spyOn(file, 'arrayBuffer');
+
+        await component.searchByFile(file);
+
+        expect(readSpy).not.toHaveBeenCalled();
+        expect(getByHash).not.toHaveBeenCalled();
+        expect(component.searchValue).toBe('');
+        expect(component.error()).toContain('Tipo de archivo no admitido');
+      },
+    );
+  });
+
+  describe('tamaño del archivo', () => {
+    it('acepta un archivo de exactamente el tamaño máximo (100 MB)', async () => {
+      await component.searchByFile(fileOfSize(MAX_UPLOAD_BYTES));
+
+      expect(getByHash).toHaveBeenCalledTimes(1);
+      expect(component.error()).not.toContain('máximo permitido');
+    });
+
+    it('rechaza un archivo mayor al máximo sin leerlo ni buscar', async () => {
+      const file = fileOfSize(MAX_UPLOAD_BYTES + 1);
+      const readSpy = vi.spyOn(file, 'arrayBuffer');
+
+      await component.searchByFile(file);
+
+      expect(readSpy).not.toHaveBeenCalled();
+      expect(getByHash).not.toHaveBeenCalled();
+      expect(component.error()).toContain('el máximo permitido es 100 MB');
+    });
+  });
+
+  describe('cantidad de archivos', () => {
+    it('el selector de archivos no permite elegir varios a la vez', () => {
+      const input = renderFileInput();
+
+      expect(input).not.toBeNull();
+      expect(input!.multiple).toBe(false);
+    });
+
+    it('al seleccionar varios archivos solo toma el primero', async () => {
+      const { event } = inputChangeEvent([
+        fileWithContent('abc', 'primero.pdf'),
+        fileWithContent('otro contenido', 'segundo.pdf'),
+      ]);
+
+      await component.onFileSelected(event);
+
+      expect(getByHash).toHaveBeenCalledTimes(1);
+      expect(getByHash).toHaveBeenCalledWith(SHA256_ABC);
+      expect(component.hashedFileName()).toBe('primero.pdf');
+    });
+
+    it('al soltar varios archivos solo toma el primero', async () => {
+      await component.onDrop(dragEvent([
+        fileWithContent('abc', 'primero.pdf'),
+        fileWithContent('otro contenido', 'segundo.pdf'),
+      ]));
+
+      expect(getByHash).toHaveBeenCalledTimes(1);
+      expect(getByHash).toHaveBeenCalledWith(SHA256_ABC);
+      expect(component.hashedFileName()).toBe('primero.pdf');
+    });
+
+    it('si el primero de varios no es admitido, no usa los siguientes', async () => {
+      await component.onDrop(dragEvent([
+        fileWithContent('abc', 'imagen.png'),
+        fileWithContent('abc', 'tesis.pdf'),
+      ]));
+
+      expect(getByHash).not.toHaveBeenCalled();
+      expect(component.error()).toContain('Tipo de archivo no admitido');
+    });
+
+    it('limpia el selector para poder volver a elegir el mismo archivo', async () => {
+      const { event, input } = inputChangeEvent([fileWithContent('abc', 'abc.txt')]);
+      const valueSetter = vi.spyOn(input, 'value', 'set');
+
+      await component.onFileSelected(event);
+
+      expect(valueSetter).toHaveBeenCalledWith('');
+    });
+  });
+
+  describe('arrastrar y soltar', () => {
+    it('al arrastrar sobre la zona la resalta y permite soltar', () => {
+      const event = dragEvent();
+
+      component.onDragOver(event);
+
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(event.dataTransfer.dropEffect).toBe('copy');
+      expect(component.dragOver()).toBe(true);
+    });
+
+    it('al salir de la zona quita el resaltado', () => {
+      component.onDragOver(dragEvent());
+
+      component.onDragLeave(dragEvent([], { currentTarget: document.createElement('div') }));
+
+      expect(component.dragOver()).toBe(false);
+    });
+
+    it('no quita el resaltado al pasar sobre un elemento dentro de la zona', () => {
+      const zone = document.createElement('div');
+      const child = document.createElement('span');
+      zone.appendChild(child);
+      component.onDragOver(dragEvent());
+
+      component.onDragLeave(dragEvent([], { currentTarget: zone, relatedTarget: child }));
+
+      expect(component.dragOver()).toBe(true);
+    });
+
+    it('al soltar evita que el navegador abra el archivo y quita el resaltado', async () => {
+      const event = dragEvent([fileWithContent('abc', 'abc.txt')]);
+      component.onDragOver(dragEvent());
+
+      await component.onDrop(event);
+
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(component.dragOver()).toBe(false);
+      expect(getByHash).toHaveBeenCalledWith(SHA256_ABC);
+    });
+
+    it('soltar algo que no es un archivo no hace nada', async () => {
+      await component.onDrop(dragEvent([]));
+
+      expect(getByHash).not.toHaveBeenCalled();
+      expect(component.error()).toBeNull();
+    });
+
+    it('ignora un archivo soltado mientras hay una búsqueda en curso', async () => {
+      component.loading.set(true);
+
+      await component.onDrop(dragEvent([fileWithContent('abc', 'abc.txt')]));
+
+      expect(getByHash).not.toHaveBeenCalled();
+    });
+
+    it('evita que el navegador abra un archivo soltado fuera de la zona', () => {
+      const event = dragEvent();
+
+      component.preventBrowserFileOpen(event);
+
+      expect(event.preventDefault).toHaveBeenCalled();
+    });
+  });
+});

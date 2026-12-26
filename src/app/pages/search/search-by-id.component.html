@@ -44,7 +44,8 @@
           [placeholder]="inputPlaceholder"
           [(ngModel)]="searchValue"
           (keyup.enter)="search()"
-          [disabled]="loading()"
+          (input)="hashedFileName.set(null)"
+          [disabled]="isBusy"
         />
         <mat-icon matSuffix>{{ inputIcon }}</mat-icon>
       </mat-form-field>
@@ -53,7 +54,7 @@
         mat-flat-button
         class="btn-search"
         (click)="search()"
-        [disabled]="loading() || !searchValue"
+        [disabled]="isBusy || !searchValue"
       >
         <mat-icon [style.display]="loading() ? 'none' : 'inline'">search</mat-icon>
         @if (loading()) {
@@ -64,6 +65,52 @@
         }
       </button>
     </div>
+
+    @if (searchMode() === 'hash') {
+      <div
+        class="drop-zone"
+        [class.drop-zone--active]="dragOver()"
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave($event)"
+        (drop)="onDrop($event)"
+      >
+        <input
+          #fileInput
+          type="file"
+          class="file-input-hidden"
+          [accept]="acceptedFileTypes"
+          (change)="onFileSelected($event)"
+        />
+        <mat-icon class="drop-icon">upload_file</mat-icon>
+        <div class="drop-text">
+          <span>Arrastra aquí el documento o</span>
+          <button
+            type="button"
+            mat-stroked-button
+            class="btn-select-file"
+            [disabled]="isBusy"
+            (click)="fileInput.click()"
+          >
+            Seleccionar documento
+          </button>
+        </div>
+
+        <div class="drop-status">
+          @if (hashingFile()) {
+            <mat-spinner diameter="16" />
+            <span>Calculando huella SHA-256…</span>
+          } @else if (hashedFileName()) {
+            <mat-icon class="status-ok">fingerprint</mat-icon>
+            <span>Huella calculada de <strong>{{ hashedFileName() }}</strong></span>
+          }
+        </div>
+
+        <p class="drop-hint">
+          La huella se calcula en tu navegador; el archivo no se sube.
+          Formatos: {{ acceptedFileTypes }}. Tamaño máximo: {{ maxFileLabel }}.
+        </p>
+      </div>
+    }
 
   </section>
 

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, HostListener, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -10,6 +10,9 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { MessageModule } from 'primeng/message';
 import { Publication } from '../../core/models/publication.model';
 import { ContractService } from '../../core/services/contract.service';
+import { assertUploadSize, MAX_UPLOAD_LABEL } from '../../core/services/pinata.service';
+import { ACCEPT_ATTRIBUTE, assertAllowedFileType } from '../../core/models/allowed-file-types';
+import { sha256OfFile } from '../../core/models/file-hash';
 import { PublicationCardComponent } from '../../shared/components/publication-card/publication-card.component';
 
 export type SearchMode = 'id' | 'hash' | 'doi';
@@ -43,11 +46,95 @@ export class SearchByIdComponent {
   readonly publication = signal<Publication | null>(null);
   readonly error = signal<string | null>(null);
 
+  // ── Huella a partir de un archivo (modo hash) ─────────────────
+  readonly acceptedFileTypes = ACCEPT_ATTRIBUTE;
+  readonly maxFileLabel = MAX_UPLOAD_LABEL;
+  /** Nombre del archivo del que se calculó la huella que está en el campo de búsqueda. */
+  readonly hashedFileName = signal<string | null>(null);
+  readonly hashingFile = signal(false);
+  /** Hay un archivo arrastrándose sobre la zona para soltar. */
+  readonly dragOver = signal(false);
+
+  get isBusy(): boolean {
+    return this.loading() || this.hashingFile();
+  }
+
   onModeChange(mode: SearchMode): void {
     this.searchMode.set(mode);
     this.searchValue = '';
     this.publication.set(null);
     this.error.set(null);
+    this.hashedFileName.set(null);
+    this.dragOver.set(false);
+  }
+
+  /** Si se eligen varios archivos, solo se toma el primero. */
+  async onFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    try {
+      if (file) await this.searchByFile(file);
+    } finally {
+      input.value = '';
+    }
+  }
+
+  onDragOver(event: DragEvent): void {
+    // Sin preventDefault el navegador no permite soltar el archivo en la zona.
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = this.isBusy ? 'none' : 'copy';
+    this.dragOver.set(true);
+  }
+
+  onDragLeave(event: DragEvent): void {
+    // dragleave también se dispara al pasar sobre elementos internos de la zona.
+    const zone = event.currentTarget as Node | null;
+    const target = event.relatedTarget as Node | null;
+    if (zone && target && zone.contains(target)) return;
+    this.dragOver.set(false);
+  }
+
+  /** Si se sueltan varios archivos, solo se toma el primero. */
+  async onDrop(event: DragEvent): Promise<void> {
+    event.preventDefault();
+    this.dragOver.set(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (!file || this.isBusy) return;
+    await this.searchByFile(file);
+  }
+
+  /**
+   * Evita que el navegador abra el archivo (y se salga de la app) si se suelta fuera de la
+   * zona para soltar.
+   */
+  @HostListener('window:dragover', ['$event'])
+  @HostListener('window:drop', ['$event'])
+  preventBrowserFileOpen(event: DragEvent): void {
+    event.preventDefault();
+  }
+
+  /** Calcula la huella SHA-256 del archivo en el navegador (sin subirlo) y la busca. */
+  async searchByFile(file: File): Promise<void> {
+    this.publication.set(null);
+    this.error.set(null);
+    this.hashedFileName.set(null);
+
+    try {
+      // Se valida antes de leer el archivo para no cargar en memoria archivos enormes.
+      assertAllowedFileType(file);
+      assertUploadSize(file);
+      this.hashingFile.set(true);
+      this.searchValue = await sha256OfFile(file);
+    } catch (e) {
+      this.searchValue = '';
+      this.error.set(e instanceof Error ? e.message : 'No se pudo leer el archivo.');
+      return;
+    } finally {
+      this.hashingFile.set(false);
+    }
+
+    this.hashedFileName.set(file.name);
+    await this.search();
   }
 
   get inputPlaceholder(): string {

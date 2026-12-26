@@ -136,6 +136,75 @@
   --mdc-circular-progress-active-indicator-color: #fff;
 }
 
+/* ─── Drop zone (huella a partir de un archivo) ──────────────── */
+
+.file-input-hidden {
+  display: none;
+}
+
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 20px 16px;
+  border: 2px dashed var(--clr-border);
+  background: var(--clr-gray-50, #fafafa);
+  text-align: center;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.drop-zone--active {
+  border-color: var(--clr-primary);
+  background: color-mix(in srgb, var(--clr-primary) 8%, transparent);
+}
+
+.drop-icon {
+  font-size: 32px;
+  width: 32px;
+  height: 32px;
+  color: var(--clr-gray-500);
+}
+
+.drop-text {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: var(--clr-gray-700);
+}
+
+.btn-select-file {
+  border-radius: 0;
+  border-color: var(--clr-primary);
+  color: var(--clr-primary);
+}
+
+.drop-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 0.875rem;
+  color: var(--clr-gray-700);
+}
+
+.status-ok {
+  color: #2e7d32;
+  font-size: 20px;
+  width: 20px;
+  height: 20px;
+}
+
+.drop-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--clr-gray-500);
+}
+
 /* ─── Feedback states ────────────────────────────────────────── */
 
 .error-banner {

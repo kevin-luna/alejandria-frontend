@@ -18,6 +18,7 @@ import { ContractService } from '../../core/services/contract.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
 import { PinataService, assertUploadSize, MAX_UPLOAD_LABEL } from '../../core/services/pinata.service';
 import { ACCEPT_ATTRIBUTE, assertAllowedFileType } from '../../core/models/allowed-file-types';
+import { sha256OfFile } from '../../core/models/file-hash';
 import { TextNormalizer, type TextFieldKey } from '../../core/services/text-normalizer.service';
 import { CertificateStateService } from '../../core/services/certificate-state.service';
 import {
@@ -179,13 +180,7 @@ export class RegisterComponent {
       assertAllowedFileType(file);
       assertUploadSize(file);
 
-      // Compute SHA-256 using the Web Crypto API
-      const buffer = await file.arrayBuffer();
-      const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-      const hex = Array.from(new Uint8Array(hashBuffer))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-      const contentHash = `0x${hex}` as `0x${string}`;
+      const contentHash = await sha256OfFile(file);
       this.form.patchValue({ contentHash });
 
       // Verifica que el hash no esté registrado antes de permitir el registro
