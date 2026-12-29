@@ -186,12 +186,6 @@
           <span>Este documento ya está registrado en la blockchain. No se puede registrar dos veces el mismo archivo.</span>
         </div>
       }
-
-      <mat-form-field appearance="outline" class="field-full">
-        <mat-label>CID de IPFS</mat-label>
-        <input matInput formControlName="ipfsHash" placeholder="bafy…" class="mono-input" />
-        <mat-hint>Se asigna al subir el archivo durante el registro. Es opcional si registras solo con el hash.</mat-hint>
-      </mat-form-field>
     </section>
 
     <mat-divider />
@@ -201,6 +195,15 @@
       <div class="submit-error">
         <mat-icon>error_outline</mat-icon>
         {{ submitError() }}
+      </div>
+    }
+    @if (uploadedCid() && submitStep() === 'error') {
+      <div class="uploaded-note" data-testid="uploaded-note">
+        <mat-icon>cloud_done</mat-icon>
+        <span>
+          El documento ya se subió a IPFS (<span class="mono">{{ uploadedCid() }}</span>).
+          Al reintentar no se volverá a subir.
+        </span>
       </div>
     }
 

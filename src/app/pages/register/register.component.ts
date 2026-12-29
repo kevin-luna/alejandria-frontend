@@ -74,8 +74,12 @@ export class RegisterComponent {
    * el formulario (ver ARCHIVOS-HUERFANOS-PINATA.md).
    */
   private selectedFile: File | null = null;
-  /** CID ya obtenido para selectedFile; se reutiliza si la transacción falla y se reintenta. */
-  private uploadedCid: string | null = null;
+  /**
+   * CID ya obtenido para selectedFile; se reutiliza si la transacción falla y se reintenta.
+   * No es un campo del formulario: se asigna al subir el archivo en submit(), así que el
+   * usuario solo lo ve en la nota "ya subido" tras un error y en el certificado.
+   */
+  readonly uploadedCid = signal<string | null>(null);
 
   private readonly certState = inject(CertificateStateService);
   private readonly router    = inject(Router);
@@ -89,7 +93,6 @@ export class RegisterComponent {
     institution: [''],
     doi: [''],
     contentHash: ['', [Validators.required, Validators.pattern(BYTES32_PATTERN)]],
-    ipfsHash: [{ value: '', disabled: true }],
     authors: this.fb.array([this.buildAuthorGroup()]),
   });
 
@@ -172,8 +175,7 @@ export class RegisterComponent {
     this.duplicateHash.set(false);
     // Descarta el archivo y el CID anteriores: el nuevo archivo los reemplaza.
     this.selectedFile = null;
-    this.uploadedCid = null;
-    this.form.patchValue({ ipfsHash: '' });
+    this.uploadedCid.set(null);
 
     try {
       // Se valida antes de leer el archivo para no cargar en memoria archivos enormes.
@@ -215,8 +217,7 @@ export class RegisterComponent {
     this.uploadError.set(null);
     this.selectedFileName.set(null);
     this.selectedFile = null;
-    this.uploadedCid = null;
-    this.form.patchValue({ ipfsHash: '' });
+    this.uploadedCid.set(null);
   }
 
   async checkHashManually(): Promise<void> {
@@ -257,11 +258,10 @@ export class RegisterComponent {
     this.submitError.set(null);
 
     // El documento se sube a IPFS ahora, justo antes de la transacción.
-    if (this.selectedFile && !this.uploadedCid) {
+    if (this.selectedFile && !this.uploadedCid()) {
       this.submitStep.set('uploading');
       try {
-        this.uploadedCid = await this.pinata.upload(this.selectedFile);
-        this.form.patchValue({ ipfsHash: this.uploadedCid });
+        this.uploadedCid.set(await this.pinata.upload(this.selectedFile));
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         this.submitError.set(`No se pudo subir el documento a IPFS: ${msg}`);
@@ -270,8 +270,8 @@ export class RegisterComponent {
       }
     }
 
-    const { title, pubType, institution, doi, contentHash, ipfsHash, authors } =
-      this.form.getRawValue();
+    const { title, pubType, institution, doi, contentHash, authors } = this.form.getRawValue();
+    const ipfsHash = this.uploadedCid() ?? '';
 
     const authorNames = (authors as { name: string; address: string }[]).map(
       (a) => a.name
@@ -290,7 +290,7 @@ export class RegisterComponent {
           institution: institution ?? '',
           doi: doi ?? '',
           contentHash: contentHash as `0x${string}`,
-          ipfsHash: ipfsHash ?? '',
+          ipfsHash,
           authorNames,
           authorAddresses,
         },
@@ -304,7 +304,7 @@ export class RegisterComponent {
         institution:      institution ?? '',
         doi:              doi ?? '',
         contentHash,
-        ipfsHash:         ipfsHash ?? '',
+        ipfsHash,
         authorNames,
         registrant:       this.metamask.account()!,
         registrationDate: res.registrationDate,
@@ -314,7 +314,7 @@ export class RegisterComponent {
       this.uploadStep.set('idle');
       this.selectedFileName.set(null);
       this.selectedFile = null;
-      this.uploadedCid = null;
+      this.uploadedCid.set(null);
       this.router.navigate(['/certificado']);
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);

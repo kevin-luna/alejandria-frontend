@@ -6,6 +6,7 @@ import { ContractService } from '../../core/services/contract.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
 import { MAX_UPLOAD_BYTES, PinataService } from '../../core/services/pinata.service';
 import { TextNormalizer, TextNormalizerService } from '../../core/services/text-normalizer.service';
+import { CertificateStateService } from '../../core/services/certificate-state.service';
 
 function fileOfSize(size: number, name = 'tesis.pdf'): File {
   const file = new File(['x'], name, { type: 'application/pdf' });
@@ -89,7 +90,7 @@ describe('RegisterComponent › validación del archivo', () => {
     expect(component.uploadStep()).toBe('ready');
     expect(component.form.get('contentHash')?.value).toMatch(/^0x[0-9a-f]{64}$/);
     expect(upload).not.toHaveBeenCalled();
-    expect(component.form.getRawValue().ipfsHash).toBe('');
+    expect(component.uploadedCid()).toBeNull();
   });
 
   it('el selector de archivos solo ofrece los tipos admitidos', () => {
@@ -177,7 +178,7 @@ describe('RegisterComponent › validación del archivo', () => {
       await component.submit();
       await component.onFileSelected(fileSelectedEvent(fileB));
 
-      expect(component.form.getRawValue().ipfsHash).toBe('');
+      expect(component.uploadedCid()).toBeNull();
 
       await component.submit();
 
@@ -239,7 +240,7 @@ describe('RegisterComponent › validación del archivo', () => {
       expect(component.submitError()).toBe(
         'No se pudo subir el documento a IPFS: Pinata 500: Internal Server Error',
       );
-      expect(component.form.getRawValue().ipfsHash).toBe('');
+      expect(component.uploadedCid()).toBeNull();
     });
 
     it('si la transacción falla y se reintenta, reutiliza el CID sin volver a subir', async () => {
@@ -272,6 +273,80 @@ describe('RegisterComponent › validación del archivo', () => {
         contentHash: '0x' + '1'.repeat(64),
         ipfsHash: '',
       });
+    });
+  });
+
+  describe('CID de IPFS (no es un campo del formulario)', () => {
+    /** Crea el componente con su plantilla para comprobar lo que ve el usuario. */
+    function render() {
+      const fixture = TestBed.createComponent(RegisterComponent);
+      const cmp = fixture.componentInstance;
+      cmp.form.patchValue({ title: 'Tesis de prueba', pubType: 0 });
+      cmp.authors.at(0).patchValue({ name: 'Ada Lovelace' });
+      const note = (): HTMLElement | null => {
+        fixture.detectChanges();
+        return fixture.nativeElement.querySelector('[data-testid="uploaded-note"]');
+      };
+      return { cmp, note };
+    }
+
+    it('el formulario no tiene un control para el CID', () => {
+      expect(component.form.get('ipfsHash')).toBeNull();
+    });
+
+    it('no muestra la nota de "ya subido" antes de registrar', async () => {
+      const { cmp, note } = render();
+      await cmp.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+
+      expect(note()).toBeNull();
+    });
+
+    it('si la transacción falla tras subir, muestra el CID y avisa que no se volverá a subir', async () => {
+      const { cmp, note } = render();
+      upload.mockResolvedValueOnce('bafyCidA');
+      register.mockRejectedValueOnce(new Error('User rejected the request'));
+      await cmp.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+
+      await cmp.submit();
+
+      expect(cmp.uploadedCid()).toBe('bafyCidA');
+      expect(note()?.textContent).toContain('bafyCidA');
+      expect(note()?.textContent).toContain('Al reintentar no se volverá a subir.');
+    });
+
+    it('si la subida falla, no muestra la nota', async () => {
+      const { cmp, note } = render();
+      upload.mockRejectedValueOnce(new Error('Pinata 500: Internal Server Error'));
+      await cmp.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+
+      await cmp.submit();
+
+      expect(cmp.submitStep()).toBe('error');
+      expect(note()).toBeNull();
+    });
+
+    it('al elegir otro archivo tras el error, oculta la nota y descarta el CID', async () => {
+      const { cmp, note } = render();
+      register.mockRejectedValueOnce(new Error('User rejected the request'));
+      await cmp.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+      await cmp.submit();
+
+      await cmp.onFileSelected(fileSelectedEvent(fileWithContent('B', 'b.pdf')));
+
+      expect(cmp.uploadedCid()).toBeNull();
+      expect(note()).toBeNull();
+    });
+
+    it('tras un registro correcto descarta el CID y lo pasa al certificado', async () => {
+      const { cmp } = render();
+      const certState = TestBed.inject(CertificateStateService);
+      upload.mockResolvedValueOnce('bafyCidA');
+      await cmp.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+
+      await cmp.submit();
+
+      expect(certState.data()?.ipfsHash).toBe('bafyCidA');
+      expect(cmp.uploadedCid()).toBeNull();
     });
   });
 

@@ -366,3 +366,24 @@
     grid-column: 2;
   }
 }
+
+.uploaded-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #e8f5e9;
+  border: 1px solid #a5d6a7;
+  color: #2e7d32;
+  padding: 10px 20px;
+  margin: 8px 28px 0;
+  font-size: 0.875rem;
+}
+
+.uploaded-note mat-icon {
+  flex-shrink: 0;
+}
+
+.uploaded-note .mono {
+  font-family: monospace;
+  word-break: break-all;
+}
