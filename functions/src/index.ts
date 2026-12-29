@@ -38,6 +38,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const ALLOWED_ORIGINS = [
   'https://alejandria-web.web.app',
   'https://alejandria-web.firebaseapp.com',
+  'https://alejandria.ink',
+  'https://www.alejandria.ink',
   /^http:\/\/localhost:\d+$/,
 ];
 
