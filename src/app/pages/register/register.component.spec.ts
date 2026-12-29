@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { RegisterComponent } from './register.component';
 import { ContractService } from '../../core/services/contract.service';
+import { EnvService } from '../../core/services/env.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
 import { MAX_UPLOAD_BYTES, PinataService } from '../../core/services/pinata.service';
 import { TextNormalizer, TextNormalizerService } from '../../core/services/text-normalizer.service';
@@ -406,6 +407,479 @@ describe('RegisterComponent › validación del archivo', () => {
         contentHash: SHA256_ABC,
         ipfsHash: 'bafyCidAbc',
       });
+    });
+  });
+});
+
+describe('RegisterComponent › formulario, wallet y envío', () => {
+  const ACCOUNT = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
+  const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+  const VALID_HASH = '0x' + '1'.repeat(64);
+  const REGISTRATION_DATE = new Date('2026-12-25T12:00:00Z');
+
+  let component: RegisterComponent;
+  let isConnected: ReturnType<typeof signal<boolean>>;
+  let upload: ReturnType<typeof vi.fn>;
+  let getByHash: ReturnType<typeof vi.fn>;
+  let register: ReturnType<typeof vi.fn>;
+  let navigate: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    isConnected = signal(true);
+    upload = vi.fn().mockResolvedValue('bafyTestCid');
+    // getByHash rechaza = el hash no está registrado.
+    getByHash = vi.fn().mockRejectedValue(new Error('HashNotFound'));
+    register = vi.fn().mockResolvedValue({
+      txHash: '0xtx',
+      publicationId: 7n,
+      registrationDate: REGISTRATION_DATE,
+    });
+    navigate = vi.fn();
+
+    TestBed.configureTestingModule({
+      imports: [RegisterComponent],
+      providers: [
+        { provide: PinataService, useValue: { upload } },
+        { provide: ContractService, useValue: { getByHash, register } },
+        { provide: MetaMaskService, useValue: { isConnected, account: signal(ACCOUNT), connect: vi.fn() } },
+        { provide: EnvService, useValue: { chainId: 11155111, isLocalNetwork: false, networkName: 'Sepolia' } },
+        { provide: Router, useValue: { navigate } },
+        { provide: TextNormalizer, useClass: TextNormalizerService },
+      ],
+    });
+    component = TestBed.createComponent(RegisterComponent).componentInstance;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Deja el formulario listo para registrar solo con un hash escrito a mano. */
+  function fillValidForm(): void {
+    component.form.patchValue({ title: 'Tesis de prueba', pubType: 2, contentHash: VALID_HASH });
+    component.authors.at(0).patchValue({ name: 'Ada Lovelace' });
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  describe('formulario', () => {
+    it('empieza inválido, con un autor vacío y sin poder registrar', () => {
+      expect(component.form.invalid).toBe(true);
+      expect(component.authors.getRawValue()).toEqual([{ name: '', address: '' }]);
+      expect(component.canSubmit).toBe(false);
+      expect(component.uploadStep()).toBe('idle');
+    });
+
+    it('con los campos obligatorios es válido: institución y DOI son opcionales', () => {
+      fillValidForm();
+
+      expect(component.form.get('institution')?.value).toBe('');
+      expect(component.form.get('doi')?.value).toBe('');
+      expect(component.form.valid).toBe(true);
+      expect(component.canSubmit).toBe(true);
+    });
+
+    it('el título requiere al menos 3 caracteres', () => {
+      const title = component.form.get('title')!;
+
+      title.setValue('ab');
+      expect(title.hasError('minlength')).toBe(true);
+
+      title.setValue('abc');
+      expect(title.valid).toBe(true);
+    });
+
+    it.each([
+      ['63 dígitos', '0x' + 'a'.repeat(63)],
+      ['65 dígitos', '0x' + 'a'.repeat(65)],
+      ['64 dígitos sin 0x', 'a'.repeat(64)],
+      ['un carácter no hexadecimal', '0x' + 'a'.repeat(63) + 'g'],
+    ])('rechaza un hash con %s', (_label, hash) => {
+      fillValidForm();
+
+      component.form.patchValue({ contentHash: hash });
+
+      expect(component.form.get('contentHash')?.hasError('pattern')).toBe(true);
+      expect(component.canSubmit).toBe(false);
+    });
+
+    it('acepta un hash de 0x y 64 dígitos hexadecimales', () => {
+      component.form.patchValue({ contentHash: '0x' + 'aB'.repeat(32) });
+
+      expect(component.form.get('contentHash')?.valid).toBe(true);
+    });
+
+    it('sin tipo de publicación es inválido', () => {
+      fillValidForm();
+
+      component.form.patchValue({ pubType: null });
+
+      expect(component.form.get('pubType')?.hasError('required')).toBe(true);
+      expect(component.canSubmit).toBe(false);
+    });
+
+    it('ofrece los 7 tipos de publicación en orden', () => {
+      expect(component.publicationTypes).toEqual([
+        { value: 0, label: 'Tesis Doctoral' },
+        { value: 1, label: 'Tesina' },
+        { value: 2, label: 'Artículo' },
+        { value: 3, label: 'Revista' },
+        { value: 4, label: 'Actas' },
+        { value: 5, label: 'Libro' },
+        { value: 6, label: 'Otro' },
+      ]);
+    });
+  });
+
+  describe('autores', () => {
+    it('un autor sin wallet es válido y llega al contrato con la dirección cero', async () => {
+      fillValidForm();
+
+      await component.submit();
+
+      expect(register.mock.calls[0][0]).toMatchObject({
+        authorNames: ['ADA LOVELACE'],
+        authorAddresses: [ZERO_ADDRESS],
+      });
+    });
+
+    it('conserva el orden de nombres y direcciones de varios autores', async () => {
+      fillValidForm();
+      component.addAuthor();
+      component.addAuthor();
+      expect(component.authors.length).toBe(3);
+      component.authors.at(1).patchValue({ name: 'Alan Turing', address: ACCOUNT });
+      component.authors.at(2).patchValue({ name: 'Grace Hopper' });
+
+      await component.submit();
+
+      expect(register.mock.calls[0][0]).toMatchObject({
+        authorNames: ['ADA LOVELACE', 'ALAN TURING', 'GRACE HOPPER'],
+        authorAddresses: [ZERO_ADDRESS, ACCOUNT, ZERO_ADDRESS],
+      });
+    });
+
+    it('elimina el autor indicado, pero nunca el último que queda', () => {
+      component.authors.at(0).patchValue({ name: 'Ada' });
+      component.addAuthor();
+      component.authors.at(1).patchValue({ name: 'Alan' });
+
+      component.removeAuthor(0);
+      expect(component.authors.getRawValue()).toEqual([{ name: 'Alan', address: '' }]);
+
+      component.removeAuthor(0);
+      expect(component.authors.getRawValue()).toEqual([{ name: 'Alan', address: '' }]);
+    });
+
+    it('una wallet con formato inválido invalida el formulario', () => {
+      fillValidForm();
+
+      component.authors.at(0).patchValue({ address: '0x123' });
+
+      expect(component.authors.at(0).get('address')?.hasError('pattern')).toBe(true);
+      expect(component.canSubmit).toBe(false);
+    });
+
+    it('acepta una wallet con mayúsculas y minúsculas mezcladas (checksum)', () => {
+      fillValidForm();
+
+      component.authors.at(0).patchValue({ address: ACCOUNT });
+
+      expect(component.form.valid).toBe(true);
+    });
+  });
+
+  describe('normalización', () => {
+    it('al salir del campo normaliza el valor sin emitir valueChanges', () => {
+      component.form.patchValue({ title: '  mi   tesis ' });
+      const onChange = vi.fn();
+      component.form.valueChanges.subscribe(onChange);
+      component.form.get('title')!.valueChanges.subscribe(onChange);
+
+      component.normalizeField('title');
+
+      expect(component.form.get('title')?.value).toBe('MI TESIS');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('al registrar normaliza título, institución, DOI y todos los autores', async () => {
+      fillValidForm();
+      component.form.patchValue({ title: ' mi  tesis ', institution: ' unam ', doi: ' 10.1000/Abc ' });
+      component.addAuthor();
+      component.authors.at(1).patchValue({ name: ' alan   turing ' });
+
+      await component.submit();
+
+      expect(register.mock.calls[0][0]).toMatchObject({
+        title: 'MI TESIS',
+        institution: 'UNAM',
+        doi: '10.1000/Abc',
+        authorNames: ['ADA LOVELACE', 'ALAN TURING'],
+      });
+    });
+  });
+
+  describe('hash manual', () => {
+    it('un hash ya registrado se marca como duplicado y no permite registrar', async () => {
+      fillValidForm();
+      getByHash.mockResolvedValue({ id: 1n });
+
+      await component.checkHashManually();
+
+      expect(getByHash).toHaveBeenCalledWith(VALID_HASH);
+      expect(component.duplicateHash()).toBe(true);
+      expect(component.canSubmit).toBe(false);
+    });
+
+    it('un hash libre quita la marca de duplicado', async () => {
+      fillValidForm();
+      component.duplicateHash.set(true);
+
+      await component.checkHashManually();
+
+      expect(component.duplicateHash()).toBe(false);
+      expect(component.canSubmit).toBe(true);
+    });
+
+    it.each([
+      ['vacío', ''],
+      ['inválido', '0x123'],
+    ])('con el hash %s no consulta el contrato', async (_label, contentHash) => {
+      component.form.patchValue({ contentHash });
+
+      await component.checkHashManually();
+
+      expect(getByHash).not.toHaveBeenCalled();
+      expect(component.checkingHash()).toBe(false);
+    });
+
+    it.each(['termina bien', 'falla'])('checkingHash solo está activo durante la consulta, que %s', async (outcome) => {
+      fillValidForm();
+      const query = deferred<unknown>();
+      getByHash.mockReturnValue(query.promise);
+
+      const checking = component.checkHashManually();
+      expect(component.checkingHash()).toBe(true);
+      expect(component.canSubmit).toBe(false);
+
+      if (outcome === 'falla') query.reject(new Error('RPC caído'));
+      else query.resolve({ id: 1n });
+      await checking;
+
+      expect(component.checkingHash()).toBe(false);
+    });
+
+    it('editar el hash tras elegir un archivo descarta el archivo y su CID', async () => {
+      fillValidForm();
+      register.mockRejectedValueOnce(new Error('User rejected the request'));
+      await component.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+      await component.submit();
+      expect(component.uploadedCid()).toBe('bafyTestCid');
+
+      component.onContentHashInput();
+
+      expect(component.uploadStep()).toBe('idle');
+      expect(component.selectedFileName()).toBeNull();
+      expect(component.uploadedCid()).toBeNull();
+    });
+
+    it('editar el hash tras un archivo rechazado borra el error', async () => {
+      await component.onFileSelected(fileSelectedEvent(fileWithContent('A', 'foto.png')));
+      expect(component.uploadError()).not.toBeNull();
+
+      component.onContentHashInput();
+
+      expect(component.uploadStep()).toBe('idle');
+      expect(component.uploadError()).toBeNull();
+      expect(component.selectedFileName()).toBeNull();
+    });
+
+    it('editar el hash sin haber elegido un archivo no cambia el formulario', () => {
+      fillValidForm();
+      const before = component.form.getRawValue();
+
+      component.onContentHashInput();
+
+      expect(component.form.getRawValue()).toEqual(before);
+      expect(component.uploadStep()).toBe('idle');
+      expect(component.canSubmit).toBe(true);
+    });
+  });
+
+  describe('envío', () => {
+    it('sin wallet conectada pide conectarla y no sube ni registra nada', async () => {
+      fillValidForm();
+      await component.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+      isConnected.set(false);
+
+      expect(component.canSubmit).toBe(false);
+      await component.submit();
+
+      expect(component.submitError()).toBe('Conecta tu wallet MetaMask antes de registrar.');
+      expect(upload).not.toHaveBeenCalled();
+      expect(register).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => void]>([
+      ['el formulario es inválido', () => component.form.patchValue({ title: '' })],
+      ['se está verificando el hash', () => component.checkingHash.set(true)],
+      ['se está procesando el archivo', () => component.uploadStep.set('hashing')],
+      ['ya hay un registro en curso', () => component.submitStep.set('mining')],
+      ['el archivo no se pudo procesar', () => component.uploadStep.set('error')],
+      ['el hash está duplicado', () => component.duplicateHash.set(true)],
+    ])('no hace nada si %s', async (_label, arrange) => {
+      fillValidForm();
+      arrange();
+      const stepBefore = component.submitStep();
+
+      await component.submit();
+
+      expect(register).not.toHaveBeenCalled();
+      expect(component.submitError()).toBeNull();
+      expect(component.submitStep()).toBe(stepBefore);
+    });
+
+    it('el botón informa cada paso del registro', async () => {
+      fillValidForm();
+      await component.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+      const uploading = deferred<string>();
+      const signing = deferred<void>();
+      const mining = deferred<void>();
+      const reachedRegister = deferred<void>();
+      const reachedMining = deferred<void>();
+      upload.mockReturnValue(uploading.promise);
+      register.mockImplementation(async (_params: unknown, onTxHash: (hash: string) => void) => {
+        reachedRegister.resolve();
+        await signing.promise;
+        onTxHash('0xtx');
+        reachedMining.resolve();
+        await mining.promise;
+        return { txHash: '0xtx', publicationId: 7n, registrationDate: REGISTRATION_DATE };
+      });
+      expect(component.submitStatusLabel).toBe('Registrar Publicación');
+
+      const submitting = component.submit();
+      expect(component.submitStatusLabel).toBe('Subiendo documento a IPFS…');
+
+      uploading.resolve('bafyTestCid');
+      await reachedRegister.promise;
+      expect(component.submitStatusLabel).toBe('Esperando MetaMask…');
+
+      signing.resolve();
+      await reachedMining.promise;
+      expect(component.submitStep()).toBe('mining');
+      expect(component.submitStatusLabel).toBe('Minando transacción…');
+
+      mining.resolve();
+      await submitting;
+      expect(component.submitStatusLabel).toBe('Registrar Publicación');
+    });
+
+    it('tras un registro correcto pasa los datos al certificado y navega a él', async () => {
+      fillValidForm();
+      component.form.patchValue({ institution: 'unam', doi: '10.1000/xyz' });
+
+      await component.submit();
+
+      expect(TestBed.inject(CertificateStateService).data()).toEqual({
+        publicationId: 7n,
+        txHash: '0xtx',
+        title: 'TESIS DE PRUEBA',
+        pubType: 2,
+        institution: 'UNAM',
+        doi: '10.1000/xyz',
+        contentHash: VALID_HASH,
+        ipfsHash: '',
+        authorNames: ['ADA LOVELACE'],
+        registrant: ACCOUNT,
+        registrationDate: REGISTRATION_DATE,
+      });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(['/certificado']);
+    });
+
+    it('tras un registro correcto reinicia el formulario con un solo autor', async () => {
+      fillValidForm();
+      component.addAuthor();
+      component.authors.at(1).patchValue({ name: 'Alan Turing' });
+
+      await component.submit();
+
+      expect(component.form.getRawValue()).toEqual({
+        title: null,
+        pubType: null,
+        institution: null,
+        doi: null,
+        contentHash: null,
+        authors: [{ name: '', address: '' }],
+      });
+      expect(component.submitStep()).toBe('idle');
+      expect(component.submitError()).toBeNull();
+    });
+  });
+
+  describe('errores del contrato', () => {
+    // El mensaje de RPC se prueba en Sepolia, la red que menciona (ver H5 en el plan de pruebas).
+    const RPC_MESSAGE =
+      'El proveedor RPC de MetaMask no está disponible. Ve a MetaMask → Configuración → Redes → Sepolia y cambia el RPC URL a tu endpoint de Infura propio.';
+
+    it.each([
+      ['ContentHashAlreadyRegistered', 'Este documento ya fue registrado previamente (hash duplicado).'],
+      ['CidAlreadyRegistered', 'Este archivo de IPFS ya está asociado a otro registro (CID duplicado).'],
+      ['EmptyTitle', 'El título no puede estar vacío.'],
+      ['InvalidContentHash', 'El hash del contenido no es válido.'],
+      ['User rejected the request.', 'La transacción fue rechazada desde MetaMask.'],
+      ['MetaMask: user rejected transaction', 'La transacción fue rechazada desde MetaMask.'],
+      ['insufficient funds for gas', 'Fondos insuficientes para pagar el gas.'],
+      ['Requested resource not available', RPC_MESSAGE],
+      ['RPC endpoint returned too many errors', RPC_MESSAGE],
+    ])('traduce "%s"', async (raw, expected) => {
+      fillValidForm();
+      register.mockRejectedValue(new Error(raw));
+
+      await component.submit();
+
+      expect(component.submitError()).toBe(expected);
+    });
+
+    it('un error desconocido muestra un mensaje genérico, sin el detalle técnico', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      fillValidForm();
+      register.mockRejectedValue(new Error('fallo en https://sepolia.infura.io/v3/clave-secreta'));
+
+      await component.submit();
+
+      expect(component.submitError()).toBe(
+        'Error al registrar la publicación. Revisa la consola para más detalles.',
+      );
+    });
+
+    it('tras un error conserva lo capturado, no navega y permite reintentar', async () => {
+      fillValidForm();
+      component.authors.at(0).patchValue({ address: ACCOUNT });
+      register.mockRejectedValue(new Error('User rejected the request.'));
+
+      await component.submit();
+
+      expect(component.submitStep()).toBe('error');
+      expect(component.form.getRawValue()).toEqual({
+        title: 'TESIS DE PRUEBA',
+        pubType: 2,
+        institution: '',
+        doi: '',
+        contentHash: VALID_HASH,
+        authors: [{ name: 'ADA LOVELACE', address: ACCOUNT }],
+      });
+      expect(TestBed.inject(CertificateStateService).data()).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(component.canSubmit).toBe(true);
     });
   });
 });
