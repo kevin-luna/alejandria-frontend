@@ -270,6 +270,55 @@ describe('SearchByIdComponent › huella a partir de un archivo', () => {
   });
 });
 
+describe('SearchByIdComponent › búsqueda por ID', () => {
+  const INVALID_ID = 'Ingresa un ID válido (número entero mayor a 0).';
+  let getPublication: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    getPublication = vi.fn().mockRejectedValue(new Error('PublicationNotFound'));
+    TestBed.configureTestingModule({
+      imports: [SearchByIdComponent],
+      providers: [{ provide: ContractService, useValue: { getPublication } }],
+    });
+  });
+
+  /** Escribe en el campo real (type="number") y busca, como lo hace el usuario. */
+  async function typeAndSearch(value: string): Promise<SearchByIdComponent> {
+    const fixture = TestBed.createComponent(SearchByIdComponent);
+    await fixture.whenStable();
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('input[matInput]')!;
+    expect(input.type).toBe('number');
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await fixture.componentInstance.search();
+    return fixture.componentInstance;
+  }
+
+  it('consulta el ID escrito y muestra la publicación', async () => {
+    const publication = { id: 1n, title: 'TESIS' };
+    getPublication.mockResolvedValue(publication);
+
+    const component = await typeAndSearch('1');
+
+    expect(getPublication).toHaveBeenCalledExactlyOnceWith(1n);
+    expect(component.publication()).toBe(publication);
+    expect(component.error()).toBeNull();
+  });
+
+  it.each(['', '0', '-1', '1.5', '1e21'])('rechaza "%s" sin consultar el contrato', async (value) => {
+    const component = await typeAndSearch(value);
+
+    expect(component.error()).toBe(INVALID_ID);
+    expect(getPublication).not.toHaveBeenCalled();
+  });
+
+  it('conserva la precisión de un ID mayor que Number.MAX_SAFE_INTEGER', async () => {
+    await typeAndSearch('9007199254740993');
+
+    expect(getPublication).toHaveBeenCalledExactlyOnceWith(9007199254740993n);
+  });
+});
+
 describe('SearchByIdComponent › errores de conexión', () => {
   const INFURA_URL = 'https://sepolia.infura.io/v3/clave-secreta';
 

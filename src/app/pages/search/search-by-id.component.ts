@@ -19,6 +19,7 @@ import { PublicationCardComponent } from '../../shared/components/publication-ca
 export type SearchMode = 'id' | 'hash' | 'doi';
 
 const HASH_REGEX = /^0x[0-9a-fA-F]{64}$/;
+const INTEGER_REGEX = /^\d+$/;
 
 @Component({
   selector: 'app-search-by-id',
@@ -183,10 +184,11 @@ export class SearchByIdComponent {
   private async dispatchSearch(raw: string): Promise<Publication> {
     switch (this.searchMode()) {
       case 'id': {
-        const id = parseInt(raw, 10);
-        if (!raw || isNaN(id) || id <= 0)
+        // Sin pasar por Number: truncaría decimales y perdería precisión en IDs grandes.
+        const id = INTEGER_REGEX.test(raw) ? BigInt(raw) : 0n;
+        if (id === 0n)
           throw new ValidationError('Ingresa un ID válido (número entero mayor a 0).');
-        return this.contract.getPublication(BigInt(id));
+        return this.contract.getPublication(id);
       }
       case 'hash': {
         if (!HASH_REGEX.test(raw))
