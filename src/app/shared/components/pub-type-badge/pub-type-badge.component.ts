@@ -1,10 +1,10 @@
 import { Component, Input } from '@angular/core';
-import { PUBLICATION_TYPE_LABELS, PublicationType } from '../../../core/models/publication.model';
+import { PUBLICATION_TYPE_LABELS, PublicationType, toPublicationType } from '../../../core/models/publication.model';
 
 @Component({
   selector: 'app-pub-type-badge',
   standalone: true,
-  template: `<span class="badge type-{{ pubType }}">{{ label }}</span>`,
+  template: `<span class="badge type-{{ type }}">{{ label }}</span>`,
   styles: [`
     .badge {
       display: inline-block;
@@ -27,7 +27,11 @@ import { PUBLICATION_TYPE_LABELS, PublicationType } from '../../../core/models/p
 export class PubTypeBadgeComponent {
   @Input({ required: true }) pubType!: number;
 
+  get type(): PublicationType {
+    return toPublicationType(this.pubType);
+  }
+
   get label(): string {
-    return PUBLICATION_TYPE_LABELS[this.pubType as PublicationType] ?? 'Desconocido';
+    return PUBLICATION_TYPE_LABELS[this.type];
   }
 }

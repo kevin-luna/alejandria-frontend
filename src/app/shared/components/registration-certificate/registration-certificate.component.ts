@@ -3,7 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import QRCode from 'qrcode';
 import { EnvService } from '../../../core/services/env.service';
-import { PUBLICATION_TYPE_LABELS } from '../../../core/models/publication.model';
+import { PUBLICATION_TYPE_LABELS, toPublicationType } from '../../../core/models/publication.model';
 
 export interface CertificateData {
   publicationId: bigint | null;
@@ -36,7 +36,7 @@ export class RegistrationCertificateComponent implements OnInit {
   qrLoading = signal(true);
 
   get pubTypeLabel(): string {
-    return PUBLICATION_TYPE_LABELS[this.data.pubType as keyof typeof PUBLICATION_TYPE_LABELS] ?? 'Otro';
+    return PUBLICATION_TYPE_LABELS[toPublicationType(this.data.pubType)];
   }
 
   get formattedDate(): string {

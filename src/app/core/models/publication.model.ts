@@ -18,6 +18,11 @@ export const PUBLICATION_TYPE_LABELS: Record<PublicationType, string> = {
   [PublicationType.OTHER]: 'Otro',
 };
 
+/** Convierte el valor del contrato a un tipo conocido; cualquier otro valor se trata como OTHER. */
+export function toPublicationType(value: number): PublicationType {
+  return value in PUBLICATION_TYPE_LABELS ? (value as PublicationType) : PublicationType.OTHER;
+}
+
 export interface Publication {
   id: bigint;
   title: string;
