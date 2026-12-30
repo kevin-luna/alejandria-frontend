@@ -1,6 +1,6 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { HttpRequestError, TimeoutError } from 'viem';
-import { SearchByIdComponent, isNetworkError } from './search-by-id.component';
+import { SearchByIdComponent, isNetworkError, type SearchMode } from './search-by-id.component';
 import { EnvService } from '../../core/services/env.service';
 import { ContractService } from '../../core/services/contract.service';
 import { MAX_UPLOAD_BYTES } from '../../core/services/pinata.service';
@@ -316,6 +316,204 @@ describe('SearchByIdComponent › búsqueda por ID', () => {
     await typeAndSearch('9007199254740993');
 
     expect(getPublication).toHaveBeenCalledExactlyOnceWith(9007199254740993n);
+  });
+});
+
+describe('SearchByIdComponent › modos y resultados', () => {
+  const VALID_HASH = '0x' + 'aB'.repeat(32);
+  const INVALID_HASH = 'Ingresa un hash válido: 0x seguido de 64 caracteres hexadecimales.';
+  const PUBLICATION = {
+    id: 1n,
+    title: 'TESIS DE PRUEBA',
+    authorNames: ['ADA LOVELACE'],
+    authorAddresses: ['0x0000000000000000000000000000000000000000'],
+    pubType: 0,
+    registrationDate: 1_765_000_000n,
+    contentHash: VALID_HASH,
+    institution: '',
+    doi: '',
+    ipfsHash: '',
+    registrant: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
+    isActive: true,
+  };
+
+  let fixture: ComponentFixture<SearchByIdComponent>;
+  let component: SearchByIdComponent;
+  let contract: Record<'getPublication' | 'getByHash' | 'getByDoi', ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    contract = {
+      getPublication: vi.fn().mockResolvedValue(PUBLICATION),
+      getByHash: vi.fn().mockResolvedValue(PUBLICATION),
+      getByDoi: vi.fn().mockResolvedValue(PUBLICATION),
+    };
+    TestBed.configureTestingModule({
+      imports: [SearchByIdComponent],
+      providers: [{ provide: ContractService, useValue: contract }],
+    });
+    fixture = TestBed.createComponent(SearchByIdComponent);
+    component = fixture.componentInstance;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function search(mode: SearchMode, value: string): Promise<void> {
+    component.onModeChange(mode);
+    component.searchValue = value;
+    return component.search();
+  }
+
+  function expectNoQueries(): void {
+    Object.values(contract).forEach((query) => expect(query).not.toHaveBeenCalled());
+  }
+
+  it('empieza en modo ID, sin resultado, error ni carga', () => {
+    expect(component.searchMode()).toBe('id');
+    expect(component.searchValue).toBe('');
+    expect(component.publication()).toBeNull();
+    expect(component.error()).toBeNull();
+    expect(component.loading()).toBe(false);
+  });
+
+  it.each<[SearchMode, string, string, string]>([
+    ['id', 'ID de Publicación', 'Ej. 1', 'tag'],
+    ['hash', 'Hash de Contenido (bytes32)', 'Ej. 0x1a2b3c…', 'fingerprint'],
+    ['doi', 'DOI / Identificador externo', 'Ej. 10.1000/xyz123', 'link'],
+  ])('en modo %s el campo muestra su etiqueta, ejemplo e ícono', async (mode, label, placeholder, icon) => {
+    component.onModeChange(mode);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const field = (fixture.nativeElement as HTMLElement).querySelector('.search-field')!;
+
+    expect(field.querySelector('mat-label')?.textContent?.trim()).toBe(label);
+    expect(field.querySelector('input')?.placeholder).toBe(placeholder);
+    expect(field.querySelector('mat-icon')?.textContent?.trim()).toBe(icon);
+  });
+
+  describe('validación', () => {
+    // El campo vacío en modo ID se prueba en "búsqueda por ID".
+    it.each<[string, SearchMode, string, string]>([
+      ['un hash vacío', 'hash', '', INVALID_HASH],
+      ['un hash de 63 dígitos', 'hash', '0x' + 'a'.repeat(63), INVALID_HASH],
+      ['un hash sin 0x', 'hash', 'a'.repeat(64), INVALID_HASH],
+      ['un DOI vacío', 'doi', '', 'Ingresa un DOI para buscar.'],
+      ['un DOI con solo espacios', 'doi', '   ', 'Ingresa un DOI para buscar.'],
+    ])('rechaza %s sin consultar el contrato', async (_label, mode, value, message) => {
+      await search(mode, value);
+
+      expect(component.error()).toBe(message);
+      expect(component.loading()).toBe(false);
+      expectNoQueries();
+    });
+  });
+
+  describe('consulta', () => {
+    it('busca un hash escrito a mano', async () => {
+      await search('hash', VALID_HASH);
+
+      expect(contract.getByHash).toHaveBeenCalledExactlyOnceWith(VALID_HASH);
+      expect(component.publication()).toBe(PUBLICATION);
+    });
+
+    it('recorta los espacios alrededor del DOI', async () => {
+      await search('doi', '  10.1000/Abc ');
+
+      expect(contract.getByDoi).toHaveBeenCalledExactlyOnceWith('10.1000/Abc');
+      expect(component.publication()).toBe(PUBLICATION);
+    });
+
+    it('muestra la tarjeta de la publicación encontrada', async () => {
+      await search('id', '1');
+      fixture.detectChanges();
+
+      const card = (fixture.nativeElement as HTMLElement).querySelector('app-publication-card');
+      expect(card?.textContent).toContain('TESIS DE PRUEBA');
+    });
+
+    it.each(['termina bien', 'falla'])('loading solo está activo durante la consulta, que %s', async (outcome) => {
+      let resolve!: (value: unknown) => void;
+      let reject!: (error: Error) => void;
+      contract.getPublication.mockReturnValue(
+        new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        }),
+      );
+
+      const searching = search('id', '1');
+      expect(component.loading()).toBe(true);
+
+      if (outcome === 'falla') reject(new Error('PublicationNotFound(1)'));
+      else resolve(PUBLICATION);
+      await searching;
+
+      expect(component.loading()).toBe(false);
+    });
+
+    it('una búsqueda nueva limpia el resultado anterior desde que empieza', async () => {
+      await search('id', '1');
+      expect(component.publication()).toBe(PUBLICATION);
+      contract.getPublication.mockRejectedValue(new Error('PublicationNotFound(2)'));
+
+      component.searchValue = '2';
+      const searching = component.search();
+
+      expect(component.publication()).toBeNull();
+      await searching;
+      expect(component.publication()).toBeNull();
+    });
+
+    it('una búsqueda nueva limpia el error anterior desde que empieza', async () => {
+      await search('id', '0');
+      expect(component.error()).not.toBeNull();
+
+      component.searchValue = '1';
+      const searching = component.search();
+
+      expect(component.error()).toBeNull();
+      await searching;
+      expect(component.error()).toBeNull();
+    });
+  });
+
+  describe('errores del contrato', () => {
+    it('si el DOI no existe, lo muestra entre comillas', async () => {
+      contract.getByDoi.mockRejectedValue(new Error('DoiNotFound("10.1000/xyz")'));
+
+      await search('doi', '10.1000/xyz');
+
+      expect(component.error()).toBe('No existe ninguna publicación registrada con el DOI "10.1000/xyz".');
+    });
+
+    it('un error desconocido muestra un mensaje genérico y deja el detalle en la consola', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const error = new Error('algo salió mal');
+      contract.getPublication.mockRejectedValue(error);
+
+      await search('id', '1');
+
+      expect(component.error()).toBe(
+        'Error inesperado al consultar el contrato. Revisa la consola para más detalles.',
+      );
+      expect(consoleError).toHaveBeenCalledWith('[ContractService]', error);
+    });
+  });
+
+  it('escribir en el campo olvida el archivo del que se calculó la huella', async () => {
+    component.onModeChange('hash');
+    await component.searchByFile(fileWithContent('abc', 'abc.txt'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.hashedFileName()).toBe('abc.txt');
+
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.search-field input')!;
+    input.value = VALID_HASH;
+    input.dispatchEvent(new Event('input'));
+
+    expect(component.hashedFileName()).toBeNull();
+    expect(component.searchValue).toBe(VALID_HASH);
   });
 });
 
