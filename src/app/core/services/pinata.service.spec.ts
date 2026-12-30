@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { EnvService } from './env.service';
 import {
   FileTooLargeError,
   MAX_UPLOAD_BYTES,
@@ -117,5 +118,39 @@ describe('PinataService › subida con URL firmada', () => {
     fetchMock.mockResolvedValueOnce(new Response('expired', { status: 401 }));
 
     await expect(service.upload(new File(['x'], 'doc.pdf'))).rejects.toThrow('Pinata 401: expired');
+  });
+
+  it.each([
+    ['sin data', {}],
+    ['con data sin cid', { data: { name: 'doc.pdf' } }],
+    ['con el cid vacío', { data: { cid: '' } }],
+  ])('rechaza una respuesta 200 %s en vez de devolver un CID vacío', async (_label, body) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
+
+    await expect(service.upload(new File(['x'], 'doc.pdf'))).rejects.toThrow(
+      'Pinata no devolvió un CID válido en la respuesta.',
+    );
+  });
+});
+
+describe('PinataService › enlace del gateway', () => {
+  let service: PinataService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: EnvService, useValue: { pinataGatewayUrl: 'https://gateway.example/ipfs' } },
+        { provide: PinataUploadUrlService, useValue: { create: vi.fn() } },
+      ],
+    });
+    service = TestBed.inject(PinataService);
+  });
+
+  it('sin CID devuelve una cadena vacía', () => {
+    expect(service.getGatewayUrl('')).toBe('');
+  });
+
+  it('con CID lo agrega a la URL del gateway del environment', () => {
+    expect(service.getGatewayUrl('bafyTestCid')).toBe('https://gateway.example/ipfs/bafyTestCid');
   });
 });
