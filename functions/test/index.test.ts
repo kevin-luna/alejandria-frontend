@@ -270,6 +270,17 @@ describe('createPinataUploadUrl', () => {
       assert.equal(fetchMock.mock.callCount(), 0);
     });
 
+    it('rechaza con 401 un token de App Check ya usado, sin pedir la firma a Pinata', async () => {
+      mockVerifyToken(async () => ({ appId: 'app', token: {}, alreadyConsumed: true }));
+
+      const response = await post({ 'X-Firebase-AppCheck': 'repetido' });
+
+      assert.equal(response.status, 401);
+      // El frontend traduce este código al mensaje de App Check
+      assert.equal((await response.json()).error.status, 'UNAUTHENTICATED');
+      assert.equal(fetchMock.mock.callCount(), 0);
+    });
+
     it('con un token válido responde la URL y marca el token como consumido', async () => {
       const verifyToken = mockVerifyToken(async () => ({ appId: 'app', token: {}, alreadyConsumed: false }));
 

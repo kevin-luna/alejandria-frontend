@@ -83,13 +83,19 @@ function parseRequest(data: unknown): CreateUploadUrlRequest & { mimeType: strin
 export const createPinataUploadUrl = onCall<unknown, Promise<CreateUploadUrlResponse>>(
   {
     enforceAppCheck: true,      // rechaza peticiones sin un token de App Check válido
-    consumeAppCheckToken: true, // cada token sirve una sola vez (protección contra repetición)
+    consumeAppCheckToken: true, // marca el token como usado; los repetidos se rechazan abajo
     secrets: [PINATA_JWT],
     cors: ALLOWED_ORIGINS,
     maxInstances: 5,
     timeoutSeconds: 15,
   },
   async (request) => {
+    // firebase-functions no rechaza los tokens ya usados: solo los señala aquí.
+    if (request.app?.alreadyConsumed) {
+      logger.warn('Token de App Check reutilizado', { appId: request.app.appId });
+      throw new HttpsError('unauthenticated', 'Token de App Check ya utilizado.');
+    }
+
     const { fileName, fileSize, mimeType } = parseRequest(request.data);
 
     const response = await fetch(PINATA_SIGN_URL, {
