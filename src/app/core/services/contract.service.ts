@@ -6,6 +6,7 @@ import {
   http,
   defineChain,
   parseEventLogs,
+  SwitchChainError,
   type Hash,
 } from 'viem';
 import { EnvService } from './env.service';
@@ -32,6 +33,24 @@ export interface RegisterResult {
 
 /** Pasos de `register` que se pueden mostrar al usuario. */
 export type RegisterStep = 'awaiting-wallet' | 'simulating' | 'mining';
+
+/**
+ * Indica si MetaMask falló porque no tiene la red (código 4902). MetaMask móvil lo envuelve en un
+ * error interno (-32603) y deja el original en `data.originalError`; viem lo guarda en `cause`.
+ */
+function isUnknownChainError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, cause, data } = error as {
+    code?: unknown;
+    cause?: unknown;
+    data?: { originalError?: unknown };
+  };
+  return (
+    code === SwitchChainError.code ||
+    isUnknownChainError(cause) ||
+    isUnknownChainError(data?.originalError)
+  );
+}
 
 @Injectable({ providedIn: 'root' })
 export class ContractService {
@@ -123,7 +142,9 @@ export class ContractService {
     onStep?.('awaiting-wallet');
     try {
       await wallet.switchChain({ id: this.chain.id });
-    } catch {
+    } catch (e) {
+      // Any other failure (e.g. the user rejected the switch) must not trigger a second prompt
+      if (!isUnknownChainError(e)) throw e;
       // Chain not yet in MetaMask — add it (MetaMask will also prompt to switch)
       await wallet.addChain({ chain: this.chain });
     }

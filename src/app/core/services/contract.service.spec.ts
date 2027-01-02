@@ -1,7 +1,14 @@
 import type { Mock } from 'vitest';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { encodeAbiParameters, encodeEventTopics } from 'viem';
+import {
+  InternalRpcError,
+  ResourceUnavailableRpcError,
+  SwitchChainError,
+  UserRejectedRequestError,
+  encodeAbiParameters,
+  encodeEventTopics,
+} from 'viem';
 import { ALEJANDRIA_ABI } from '../models/contract-abi';
 import { ContractService, type RegisterParams } from './contract.service';
 import { EnvService } from './env.service';
@@ -322,7 +329,7 @@ describe('ContractService › register', () => {
   });
 
   it('si MetaMask no conoce la red (4902), la agrega y continúa', async () => {
-    wallet.switchChain.mockRejectedValue(Object.assign(new Error('Unrecognized chain ID'), { code: 4902 }));
+    wallet.switchChain.mockRejectedValue(new SwitchChainError(new Error('Unrecognized chain ID')));
 
     await service.register(PARAMS);
 
@@ -333,6 +340,44 @@ describe('ContractService › register', () => {
       rpcUrls: { default: { http: ['http://127.0.0.1:8545'] } },
     });
     expect(wallet.writeContract).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconoce el 4902 que MetaMask móvil envuelve en un error interno', async () => {
+    const raw = Object.assign(new Error('Internal JSON-RPC error.'), {
+      code: -32603,
+      data: { originalError: { code: 4902, message: 'Unrecognized chain ID' } },
+    });
+    wallet.switchChain.mockRejectedValue(new InternalRpcError(raw));
+
+    await service.register(PARAMS);
+
+    expect(wallet.addChain).toHaveBeenCalledTimes(1);
+    expect(wallet.writeContract).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['el usuario rechaza el cambio de red', new UserRejectedRequestError(new Error('rechazado'))],
+    ['ya hay una solicitud abierta en MetaMask', new ResourceUnavailableRpcError(new Error('pendiente'))],
+    ['hay un error interno sin 4902', new InternalRpcError(new Error('interno'))],
+  ])('si %s, propaga el error sin agregar la red ni continuar', async (_case, error) => {
+    wallet.switchChain.mockRejectedValue(error);
+
+    await expect(service.register(PARAMS)).rejects.toBe(error);
+
+    expect(wallet.addChain).not.toHaveBeenCalled();
+    expect(publicClient.simulateContract).not.toHaveBeenCalled();
+    expect(wallet.writeContract).not.toHaveBeenCalled();
+  });
+
+  it('si el usuario rechaza agregar la red, propaga el error y no continúa', async () => {
+    const error = new UserRejectedRequestError(new Error('rechazado'));
+    wallet.switchChain.mockRejectedValue(new SwitchChainError(new Error('Unrecognized chain ID')));
+    wallet.addChain.mockRejectedValue(error);
+
+    await expect(service.register(PARAMS)).rejects.toBe(error);
+
+    expect(publicClient.simulateContract).not.toHaveBeenCalled();
+    expect(wallet.writeContract).not.toHaveBeenCalled();
   });
 
   it('si la simulación revierte, propaga el error y no envía la transacción', async () => {
