@@ -422,6 +422,7 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
   let isConnected: ReturnType<typeof signal<boolean>>;
   let upload: ReturnType<typeof vi.fn>;
   let getByHash: ReturnType<typeof vi.fn>;
+  let getByDoi: ReturnType<typeof vi.fn>;
   let register: ReturnType<typeof vi.fn>;
   let navigate: ReturnType<typeof vi.fn>;
 
@@ -430,6 +431,8 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
     upload = vi.fn().mockResolvedValue('bafyTestCid');
     // getByHash rechaza = el hash no está registrado.
     getByHash = vi.fn().mockRejectedValue(new Error('HashNotFound'));
+    // getByDoi rechaza = el DOI no está registrado.
+    getByDoi = vi.fn().mockRejectedValue(new Error('DoiNotFound'));
     register = vi.fn().mockResolvedValue({
       txHash: '0xtx',
       publicationId: 7n,
@@ -441,7 +444,7 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
       imports: [RegisterComponent],
       providers: [
         { provide: PinataService, useValue: { upload } },
-        { provide: ContractService, useValue: { getByHash, register } },
+        { provide: ContractService, useValue: { getByHash, getByDoi, register } },
         { provide: MetaMaskService, useValue: { isConnected, account: signal(ACCOUNT), connect: vi.fn() } },
         { provide: EnvService, useValue: { chainId: 11155111, isLocalNetwork: false, networkName: 'Sepolia' } },
         { provide: Router, useValue: { navigate } },
@@ -845,12 +848,92 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
     });
   });
 
+  describe('DOI duplicado (se comprueba antes de subir el archivo)', () => {
+    const DOI = '10.1000/xyz';
+
+    async function fillFormWithFile(doi: string): Promise<void> {
+      fillValidForm();
+      component.form.patchValue({ doi });
+      await component.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
+    }
+
+    it('si el DOI ya existe avisa, sin subir el archivo ni llamar al contrato', async () => {
+      await fillFormWithFile(DOI);
+      getByDoi.mockResolvedValue({ id: 3n });
+
+      await component.submit();
+
+      expect(component.submitError()).toBe(
+        'El DOI o identificador externo ya está asociado a otro registro (DOI duplicado).',
+      );
+      expect(component.submitStep()).toBe('error');
+      expect(upload).not.toHaveBeenCalled();
+      expect(register).not.toHaveBeenCalled();
+    });
+
+    it('al corregir el DOI se puede registrar con el mismo archivo', async () => {
+      await fillFormWithFile(DOI);
+      getByDoi.mockResolvedValueOnce({ id: 3n });
+      await component.submit();
+
+      component.form.patchValue({ doi: '10.1000/otro' });
+      await component.submit();
+
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(register.mock.calls[0][0]).toMatchObject({ doi: '10.1000/otro', ipfsHash: 'bafyTestCid' });
+    });
+
+    it('consulta el DOI ya normalizado y, si está libre, sube el archivo y registra', async () => {
+      await fillFormWithFile(`  ${DOI} `);
+
+      await component.submit();
+
+      expect(getByDoi).toHaveBeenCalledExactlyOnceWith(DOI);
+      expect(getByDoi.mock.invocationCallOrder[0]).toBeLessThan(upload.mock.invocationCallOrder[0]);
+      expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    it('mientras lo comprueba muestra "Validando…" y no permite otro envío', async () => {
+      const checking = deferred<unknown>();
+      await fillFormWithFile(DOI);
+      getByDoi.mockReturnValue(checking.promise);
+
+      const submitting = component.submit();
+
+      expect(component.submitStatusLabel).toBe('Validando…');
+      expect(component.canSubmit).toBe(false);
+      checking.reject(new Error('DoiNotFound'));
+      await submitting;
+      expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin DOI no hace la consulta', async () => {
+      await fillFormWithFile('');
+
+      await component.submit();
+
+      expect(getByDoi).not.toHaveBeenCalled();
+      expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin archivo no hace la consulta: no hay nada que subir y el contrato ya comprueba el DOI', async () => {
+      fillValidForm();
+      component.form.patchValue({ doi: DOI });
+
+      await component.submit();
+
+      expect(getByDoi).not.toHaveBeenCalled();
+      expect(register).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('errores del contrato', () => {
     const RPC_MESSAGE =
       'El proveedor RPC de MetaMask no está disponible. Ve a MetaMask → Configuración → Redes → Sepolia y cambia el RPC URL a tu endpoint de Infura propio.';
 
     it.each([
       ['ContentHashAlreadyRegistered', 'Este documento ya fue registrado previamente (hash duplicado).'],
+      ['DoiAlreadyRegistered', 'El DOI o identificador externo ya está asociado a otro registro (DOI duplicado).'],
       ['CidAlreadyRegistered', 'Este archivo de IPFS ya está asociado a otro registro (CID duplicado).'],
       ['EmptyTitle', 'El título no puede estar vacío.'],
       ['InvalidContentHash', 'El hash del contenido no es válido.'],

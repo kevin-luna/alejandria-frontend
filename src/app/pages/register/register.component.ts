@@ -31,6 +31,9 @@ import {
 type UploadStep = 'idle' | 'hashing' | 'checking' | 'ready' | 'error';
 type SubmitStep = 'idle' | 'uploading' | RegisterStep | 'done' | 'error';
 
+const DUPLICATE_DOI_MESSAGE =
+  'El DOI o identificador externo ya está asociado a otro registro (DOI duplicado).';
+
 const BYTES32_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 
@@ -245,6 +248,16 @@ export class RegisterComponent {
     }
   }
 
+  /** Si la consulta falla por otra causa se continúa: el contrato vuelve a comprobar el DOI. */
+  private async isDoiRegistered(doi: string): Promise<boolean> {
+    try {
+      await this.contract.getByDoi(doi);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   triggerFileInput(input: HTMLInputElement): void {
     input.click();
   }
@@ -261,6 +274,17 @@ export class RegisterComponent {
 
     // El documento se sube a IPFS ahora, justo antes de la transacción.
     if (this.selectedFile && !this.uploadedCid()) {
+      // Si el DOI está repetido, el contrato rechazaría el registro con el archivo ya subido.
+      const doi: string = this.form.get('doi')?.value ?? '';
+      if (doi) {
+        this.submitStep.set('simulating');
+        if (await this.isDoiRegistered(doi)) {
+          this.submitError.set(DUPLICATE_DOI_MESSAGE);
+          this.submitStep.set('error');
+          return;
+        }
+      }
+
       this.submitStep.set('uploading');
       try {
         this.uploadedCid.set(await this.pinata.upload(this.selectedFile));
@@ -335,6 +359,8 @@ export class RegisterComponent {
   private parseContractError(msg: string): string {
     if (msg.includes('ContentHashAlreadyRegistered'))
       return 'Este documento ya fue registrado previamente (hash duplicado).';
+    if (msg.includes('DoiAlreadyRegistered'))
+      return DUPLICATE_DOI_MESSAGE;
     if (msg.includes('CidAlreadyRegistered'))
       return 'Este archivo de IPFS ya está asociado a otro registro (CID duplicado).';
     if (msg.includes('EmptyTitle'))
