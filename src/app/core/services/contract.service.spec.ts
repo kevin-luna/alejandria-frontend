@@ -259,15 +259,33 @@ describe('ContractService › register', () => {
     expect(publicClient.getBlock).toHaveBeenCalledWith({ blockNumber: BLOCK_NUMBER });
   });
 
-  it('avisa del hash una sola vez y antes de esperar el recibo', async () => {
-    const onTxHash = vi.fn();
+  it('avisa de cada paso justo antes de la operación que describe', async () => {
+    const events: string[] = [];
+    const record = (name: string, mock: ReturnType<typeof vi.fn>, result: unknown) =>
+      mock.mockImplementation(async () => {
+        events.push(name);
+        return result;
+      });
+    record('switchChain', wallet.switchChain, undefined);
+    record('simulateContract', publicClient.simulateContract, {});
+    record('writeContract', wallet.writeContract, TX_HASH);
+    record('waitForTransactionReceipt', publicClient.waitForTransactionReceipt, {
+      blockNumber: BLOCK_NUMBER,
+      logs: [registeredLog],
+    });
 
-    await service.register(PARAMS, onTxHash);
+    await service.register(PARAMS, (step) => events.push(`paso: ${step}`));
 
-    expect(onTxHash).toHaveBeenCalledExactlyOnceWith(TX_HASH);
-    expect(onTxHash.mock.invocationCallOrder[0]).toBeLessThan(
-      publicClient.waitForTransactionReceipt.mock.invocationCallOrder[0],
-    );
+    expect(events).toEqual([
+      'paso: awaiting-wallet',
+      'switchChain',
+      'paso: simulating',
+      'simulateContract',
+      'paso: awaiting-wallet',
+      'writeContract',
+      'paso: mining',
+      'waitForTransactionReceipt',
+    ]);
   });
 
   it('simula y escribe con los mismos argumentos', async () => {
@@ -320,22 +338,22 @@ describe('ContractService › register', () => {
   it('si la simulación revierte, propaga el error y no envía la transacción', async () => {
     const error = new Error('ContentHashAlreadyRegistered');
     publicClient.simulateContract.mockRejectedValue(error);
-    const onTxHash = vi.fn();
+    const onStep = vi.fn();
 
-    await expect(service.register(PARAMS, onTxHash)).rejects.toBe(error);
+    await expect(service.register(PARAMS, onStep)).rejects.toBe(error);
 
     expect(wallet.writeContract).not.toHaveBeenCalled();
-    expect(onTxHash).not.toHaveBeenCalled();
+    expect(onStep.mock.calls).toEqual([['awaiting-wallet'], ['simulating']]);
   });
 
   it('si el usuario rechaza la firma, propaga el error y no espera el recibo', async () => {
     const error = new Error('User rejected the request.');
     wallet.writeContract.mockRejectedValue(error);
-    const onTxHash = vi.fn();
+    const onStep = vi.fn();
 
-    await expect(service.register(PARAMS, onTxHash)).rejects.toBe(error);
+    await expect(service.register(PARAMS, onStep)).rejects.toBe(error);
 
-    expect(onTxHash).not.toHaveBeenCalled();
+    expect(onStep).not.toHaveBeenCalledWith('mining');
     expect(publicClient.waitForTransactionReceipt).not.toHaveBeenCalled();
   });
 });

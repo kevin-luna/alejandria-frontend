@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { RegisterComponent } from './register.component';
-import { ContractService } from '../../core/services/contract.service';
+import { ContractService, type RegisterStep } from '../../core/services/contract.service';
 import { EnvService } from '../../core/services/env.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
 import { MAX_UPLOAD_BYTES, PinataService } from '../../core/services/pinata.service';
@@ -751,15 +751,25 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
       fillValidForm();
       await component.onFileSelected(fileSelectedEvent(fileWithContent('A', 'a.pdf')));
       const uploading = deferred<string>();
+      const switchingChain = deferred<void>();
+      const simulating = deferred<void>();
       const signing = deferred<void>();
       const mining = deferred<void>();
       const reachedRegister = deferred<void>();
+      const reachedSimulating = deferred<void>();
+      const reachedSigning = deferred<void>();
       const reachedMining = deferred<void>();
       upload.mockReturnValue(uploading.promise);
-      register.mockImplementation(async (_params: unknown, onTxHash: (hash: string) => void) => {
+      register.mockImplementation(async (_params: unknown, onStep: (step: RegisterStep) => void) => {
         reachedRegister.resolve();
+        await switchingChain.promise;
+        onStep('simulating');
+        reachedSimulating.resolve();
+        await simulating.promise;
+        onStep('awaiting-wallet');
+        reachedSigning.resolve();
         await signing.promise;
-        onTxHash('0xtx');
+        onStep('mining');
         reachedMining.resolve();
         await mining.promise;
         return { txHash: '0xtx', publicationId: 7n, registrationDate: REGISTRATION_DATE };
@@ -771,6 +781,15 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
 
       uploading.resolve('bafyTestCid');
       await reachedRegister.promise;
+      expect(component.submitStatusLabel).toBe('Esperando MetaMask…');
+
+      switchingChain.resolve();
+      await reachedSimulating.promise;
+      expect(component.submitStatusLabel).toBe('Validando…');
+      expect(component.isSubmitting).toBe(true);
+
+      simulating.resolve();
+      await reachedSigning.promise;
       expect(component.submitStatusLabel).toBe('Esperando MetaMask…');
 
       signing.resolve();

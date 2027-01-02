@@ -30,6 +30,9 @@ export interface RegisterResult {
   registrationDate: Date;
 }
 
+/** Pasos de `register` que se pueden mostrar al usuario. */
+export type RegisterStep = 'awaiting-wallet' | 'simulating' | 'mining';
+
 @Injectable({ providedIn: 'root' })
 export class ContractService {
   private readonly env = inject(EnvService);
@@ -95,7 +98,11 @@ export class ContractService {
     return result as bigint;
   }
 
-  async register(params: RegisterParams, onTxHash?: (hash: Hash) => void): Promise<RegisterResult> {
+  /**
+   * @param onStep Se llama al empezar cada paso. `awaiting-wallet` ocurre dos veces: al cambiar
+   * de red y al firmar la transacción.
+   */
+  async register(params: RegisterParams, onStep?: (step: RegisterStep) => void): Promise<RegisterResult> {
     const account = this.metamask.account();
     if (!account) throw new Error('Conecta tu wallet antes de registrar.');
 
@@ -113,6 +120,7 @@ export class ContractService {
     const wallet = this.getWalletClient();
 
     // Switch to the target chain first, before simulate or write
+    onStep?.('awaiting-wallet');
     try {
       await wallet.switchChain({ id: this.chain.id });
     } catch {
@@ -121,6 +129,7 @@ export class ContractService {
     }
 
     // Simulate to surface contract errors before spending gas
+    onStep?.('simulating');
     await this.publicClient.simulateContract({
       address: this.env.contractAddress,
       abi: ALEJANDRIA_ABI,
@@ -129,6 +138,7 @@ export class ContractService {
       account,
     });
 
+    onStep?.('awaiting-wallet');
     const txHash = await wallet.writeContract({
       address: this.env.contractAddress,
       abi: ALEJANDRIA_ABI,
@@ -137,7 +147,7 @@ export class ContractService {
       args,
     });
 
-    onTxHash?.(txHash);
+    onStep?.('mining');
 
     const receipt = await this.publicClient.waitForTransactionReceipt({ hash: txHash });
 

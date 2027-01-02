@@ -14,7 +14,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDividerModule } from '@angular/material/divider';
 import { Router } from '@angular/router';
-import { ContractService } from '../../core/services/contract.service';
+import { ContractService, type RegisterStep } from '../../core/services/contract.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
 import { PinataService, assertUploadSize, MAX_UPLOAD_LABEL } from '../../core/services/pinata.service';
 import { ACCEPT_ATTRIBUTE, assertAllowedFileType } from '../../core/models/allowed-file-types';
@@ -28,7 +28,7 @@ import {
 
 /** Procesamiento local del archivo al seleccionarlo (no incluye la subida a IPFS). */
 type UploadStep = 'idle' | 'hashing' | 'checking' | 'ready' | 'error';
-type SubmitStep = 'idle' | 'uploading' | 'simulating' | 'awaiting-wallet' | 'mining' | 'done' | 'error';
+type SubmitStep = 'idle' | 'uploading' | RegisterStep | 'done' | 'error';
 
 const BYTES32_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
@@ -294,7 +294,7 @@ export class RegisterComponent {
           authorNames,
           authorAddresses,
         },
-        () => this.submitStep.set('mining'),
+        (step) => this.submitStep.set(step),
       );
       this.certState.set({
         publicationId:    res.publicationId,
