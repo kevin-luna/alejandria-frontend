@@ -55,6 +55,10 @@ export class MetaMaskService {
         this.chainId.set(client.selectedChainId as `0x${string}`);
       }
       return client;
+    }).catch((e) => {
+      // Sin esto, el fallo quedaría guardado y todo connect() posterior fallaría hasta recargar
+      this.initPromise = null;
+      throw e;
     });
 
     return this.initPromise;

@@ -116,6 +116,26 @@ describe('MetaMaskService', () => {
       expect(createClient).toHaveBeenCalledTimes(1);
       expect(client.connect).toHaveBeenCalledTimes(3);
     });
+
+    it('si falla la creación del cliente, el siguiente intento lo crea de nuevo y conecta', async () => {
+      createClient.mockRejectedValueOnce(new Error('indexedDB is not available in this environment'));
+      await expect(service.connect()).resolves.toBeNull();
+      expectDisconnected();
+
+      await expect(service.connect()).resolves.toBe(ACCOUNT);
+
+      expect(createClient).toHaveBeenCalledTimes(2);
+      expect(service.isConnected()).toBe(true);
+    });
+
+    it('dos llamadas simultáneas que fallan comparten un solo intento de crear el cliente', async () => {
+      createClient.mockRejectedValueOnce(new Error('indexedDB is not available in this environment'));
+
+      await expect(Promise.all([service.connect(), service.connect()])).resolves.toEqual([null, null]);
+
+      expect(createClient).toHaveBeenCalledTimes(1);
+      expectDisconnected();
+    });
   });
 
   describe('disconnect', () => {
