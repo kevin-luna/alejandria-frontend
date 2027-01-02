@@ -21,6 +21,8 @@ const FUNCTIONS = { region: 'europe-west1' };
 const FIREBASE_CONFIG = { projectId: 'proyecto-de-prueba' };
 const UPLOAD_URL = { url: 'https://uploads.pinata.cloud/v3/files/firmada', mimeType: 'application/pdf' };
 const APP_CHECK_MESSAGE = 'La app no pudo verificarse con App Check. Recarga la página e intenta de nuevo.';
+const LOAD_MESSAGE =
+  'No hay conexión con el servicio de subida. Revisa tu internet e inténtalo de nuevo; si sigue fallando, recarga la página.';
 
 /** Error de una función invocable, con el código que agrega el SDK de Firebase. */
 function callableError(code: string, message: string): Error {
@@ -157,6 +159,66 @@ describe('PinataUploadUrlService', () => {
 
       expect(initializeAppCheck).toHaveBeenCalledTimes(1);
       expect('FIREBASE_APPCHECK_DEBUG_TOKEN' in globalThis).toBe(false);
+    });
+  });
+
+  describe('fallo al preparar Firebase', () => {
+    /** Lo que lanza el navegador cuando no puede descargar un import() dinámico. */
+    const importError = new TypeError('Failed to fetch dynamically imported module: https://x/chunk-ABC.js');
+    let consoleError: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      consoleError.mockRestore();
+    });
+
+    /** Hace que falle la descarga de Firebase solo la primera vez. */
+    function failFirstLoad(service: PinataUploadUrlService) {
+      const internals = service as unknown as { initFirebase: () => Promise<unknown> };
+      return vi.spyOn(internals, 'initFirebase').mockRejectedValueOnce(importError);
+    }
+
+    it('muestra un mensaje claro y deja el error original en la consola', async () => {
+      const service = setup();
+      failFirstLoad(service);
+
+      await expect(service.create(file)).rejects.toThrow(new Error(LOAD_MESSAGE));
+
+      expect(consoleError).toHaveBeenCalledExactlyOnceWith(expect.any(String), importError);
+      expect(callable).not.toHaveBeenCalled();
+    });
+
+    it('el siguiente intento prepara Firebase de nuevo y obtiene la URL', async () => {
+      const service = setup();
+      const initFirebase = failFirstLoad(service);
+      await expect(service.create(file)).rejects.toThrow();
+
+      await expect(service.create(file)).resolves.toEqual(UPLOAD_URL);
+
+      expect(initFirebase).toHaveBeenCalledTimes(2);
+    });
+
+    it('también se recupera si falla App Check con la app ya creada', async () => {
+      const service = setup();
+      vi.mocked(initializeAppCheck).mockImplementationOnce(() => {
+        throw new Error('App Check no disponible');
+      });
+      await expect(service.create(file)).rejects.toThrow(new Error(LOAD_MESSAGE));
+
+      await expect(service.create(file)).resolves.toEqual(UPLOAD_URL);
+    });
+
+    it('dos peticiones simultáneas que fallan comparten un solo intento', async () => {
+      const service = setup();
+      const initFirebase = failFirstLoad(service);
+
+      const results = await Promise.allSettled([service.create(file), service.create(file)]);
+
+      expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+      expect(initFirebase).toHaveBeenCalledTimes(1);
     });
   });
 

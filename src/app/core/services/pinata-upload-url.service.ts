@@ -11,6 +11,13 @@ export interface PinataUploadUrl {
 }
 
 /**
+ * Sugiere recargar porque reintentar puede no bastar: hay navegadores que recuerdan que un
+ * import() falló, y tras publicar una versión nueva los archivos de la anterior ya no existen.
+ */
+const FIREBASE_LOAD_ERROR =
+  'No hay conexión con el servicio de subida. Revisa tu internet e inténtalo de nuevo; si sigue fallando, recarga la página.';
+
+/**
  * Pide a la Cloud Function una URL de subida firmada de Pinata. Cada llamada lleva un token
  * de App Check de un solo uso, así que solo la app desplegada (o un navegador con token de
  * depuración registrado) puede obtenerla.
@@ -40,7 +47,13 @@ export class PinataUploadUrlService {
   }
 
   private getFunctions(): Promise<Functions> {
-    this.functionsPromise ??= this.initFirebase();
+    this.functionsPromise ??= this.initFirebase().catch((e) => {
+      // Sin esto, el fallo quedaría guardado y toda subida posterior fallaría hasta recargar.
+      // Repetir la inicialización es seguro: Firebase reutiliza la app y App Check ya creados.
+      this.functionsPromise = null;
+      console.error('[Firebase] Initialization failed:', e);
+      throw new Error(FIREBASE_LOAD_ERROR);
+    });
     return this.functionsPromise;
   }
 
