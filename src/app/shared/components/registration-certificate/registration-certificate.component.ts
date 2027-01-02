@@ -53,19 +53,44 @@ export class RegistrationCertificateComponent implements OnInit {
     return this.data.ipfsHash ? `${this.env.pinataGatewayUrl}/${this.data.ipfsHash}` : '';
   }
 
+  /** Hay transacción que enlazar, pero su QR no se pudo generar: se muestra el enlace escrito. */
+  get txQrFailed(): boolean {
+    return !this.qrLoading() && !!this.txUrl && !this.txQrDataUrl();
+  }
+
+  get ipfsQrFailed(): boolean {
+    return !this.qrLoading() && !!this.ipfsUrl && !this.ipfsQrDataUrl();
+  }
+
+  get qrErrorMessage(): string | null {
+    if (this.txQrFailed && this.ipfsQrFailed)
+      return 'No se pudieron generar los códigos QR. El certificado incluye los enlaces escritos en su lugar.';
+    if (this.txQrFailed)
+      return 'No se pudo generar el código QR de la transacción. El certificado incluye el enlace escrito en su lugar.';
+    if (this.ipfsQrFailed)
+      return 'No se pudo generar el código QR del documento en IPFS. El certificado incluye el enlace escrito en su lugar.';
+    return null;
+  }
+
   async ngOnInit(): Promise<void> {
-    const opts: QRCode.QRCodeToDataURLOptions = {
-      width: 148,
-      margin: 1,
-      color: { dark: '#1565C0', light: '#FFFFFF' },
-    };
+    const [txQr, ipfsQr] = await Promise.all([this.generateQr(this.txUrl), this.generateQr(this.ipfsUrl)]);
+    this.txQrDataUrl.set(txQr);
+    this.ipfsQrDataUrl.set(ipfsQr);
+    this.qrLoading.set(false);
+  }
+
+  /** Devuelve null si no hay URL o si falla, para que el fallo de un QR no afecte al otro. */
+  private async generateQr(url: string): Promise<string | null> {
+    if (!url) return null;
     try {
-      await Promise.all([
-        this.txUrl   ? QRCode.toDataURL(this.txUrl,   opts).then(url => { this.txQrDataUrl.set(url);   }) : Promise.resolve(),
-        this.ipfsUrl ? QRCode.toDataURL(this.ipfsUrl, opts).then(url => { this.ipfsQrDataUrl.set(url); }) : Promise.resolve(),
-      ]);
-    } finally {
-      this.qrLoading.set(false);
+      return await QRCode.toDataURL(url, {
+        width: 148,
+        margin: 1,
+        color: { dark: '#1565C0', light: '#FFFFFF' },
+      });
+    } catch (e) {
+      console.error('[Certificate] QR generation failed:', e);
+      return null;
     }
   }
 

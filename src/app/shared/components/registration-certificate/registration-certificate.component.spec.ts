@@ -127,18 +127,92 @@ describe('RegistrationCertificateComponent', () => {
       expect(button.disabled).toBe(false);
       expect(button.textContent).toContain('Descargar certificado');
     });
+  });
 
-    it('si falla la generación de un QR deja de cargar', async () => {
-      toDataURL.mockRejectedValue(new Error('QR demasiado grande'));
-      const component = create().componentInstance;
+  describe('fallo al generar un QR', () => {
+    const error = new Error('canvas bloqueado');
+    let consoleError: ReturnType<typeof vi.spyOn>;
 
-      // Se llama directamente para capturar el rechazo: hoy ngOnInit no lo controla (ver 5.11
-      // en el plan de pruebas). El test no depende de si se llega a controlar.
-      await component.ngOnInit().catch(() => undefined);
+    beforeEach(() => {
+      consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
 
-      expect(component.qrLoading()).toBe(false);
-      expect(component.txQrDataUrl()).toBeNull();
-      expect(component.ipfsQrDataUrl()).toBeNull();
+    function failFor(...urls: string[]): void {
+      toDataURL.mockImplementation(async (text) => {
+        if (urls.includes(text)) throw error;
+        return `data:image/png;qr=${text}`;
+      });
+    }
+
+    /** Contenido del pie, en orden: el alt de cada QR o el destino y el texto de cada enlace. */
+    function footerItems(element: HTMLElement): string[][] {
+      return Array.from(element.querySelectorAll('.qr-item'), (item) => {
+        const label = item.querySelector('.qr-label')!.textContent!.trim();
+        const link = item.querySelector('a');
+        if (link) return [label, 'enlace', link.getAttribute('href')!, link.textContent!.trim()];
+        return [label, 'QR'];
+      });
+    }
+
+    it.each([
+      [
+        'de la transacción',
+        [TX_URL],
+        [
+          ['Verificar transacción', 'enlace', TX_URL, TX_URL],
+          ['Documento en IPFS', 'QR'],
+        ],
+        'No se pudo generar el código QR de la transacción. El certificado incluye el enlace escrito en su lugar.',
+      ],
+      [
+        'del documento',
+        [IPFS_URL],
+        [
+          ['Verificar transacción', 'QR'],
+          ['Documento en IPFS', 'enlace', IPFS_URL, IPFS_URL],
+        ],
+        'No se pudo generar el código QR del documento en IPFS. El certificado incluye el enlace escrito en su lugar.',
+      ],
+      [
+        'de ambos',
+        [TX_URL, IPFS_URL],
+        [
+          ['Verificar transacción', 'enlace', TX_URL, TX_URL],
+          ['Documento en IPFS', 'enlace', IPFS_URL, IPFS_URL],
+        ],
+        'No se pudieron generar los códigos QR. El certificado incluye los enlaces escritos en su lugar.',
+      ],
+    ])('si falla el %s muestra el enlace en su lugar y avisa al usuario', async (_label, urls, items, message) => {
+      failFor(...urls);
+
+      const { element } = await render();
+
+      expect(footerItems(element)).toEqual(items);
+      expect(element.querySelector('[role="alert"]')!.textContent).toContain(message);
+      expect(consoleError.mock.calls).toEqual(urls.map(() => [expect.any(String), error]));
+    });
+
+    it('permite descargar el certificado, y el aviso no se imprime', async () => {
+      failFor(TX_URL, IPFS_URL);
+
+      const { element } = await render();
+
+      expect(downloadButton(element).disabled).toBe(false);
+      expect(element.querySelector('[role="alert"]')!.classList).toContain('no-print');
+      expect(element.querySelector('.certificate [role="alert"]')).toBeNull();
+    });
+
+    it('no avisa si los QR se generan bien', async () => {
+      const { element } = await render();
+
+      expect(element.querySelector('[role="alert"]')).toBeNull();
+      expect(element.querySelector('.qr-link')).toBeNull();
+    });
+
+    it('no avisa por un QR que no corresponde mostrar (sin explorador ni CID)', async () => {
+      const { element } = await render({ ipfsHash: '' }, LOCAL);
+
+      expect(element.querySelector('[role="alert"]')).toBeNull();
     });
   });
 

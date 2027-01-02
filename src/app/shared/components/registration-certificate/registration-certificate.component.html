@@ -82,17 +82,27 @@
     <footer class="cert-footer">
       <div class="cert-divider"></div>
 
-      @if (txQrDataUrl() || ipfsQrDataUrl()) {
+      @if (!qrLoading() && (txUrl || ipfsUrl)) {
         <div class="qr-row">
           @if (txQrDataUrl()) {
             <div class="qr-item">
               <img [src]="txQrDataUrl()" alt="QR transacción" class="qr-img" />
               <span class="qr-label">Verificar transacción</span>
             </div>
+          } @else if (txQrFailed) {
+            <div class="qr-item qr-fallback">
+              <a class="qr-link mono" [href]="txUrl" target="_blank" rel="noopener noreferrer">{{ txUrl }}</a>
+              <span class="qr-label">Verificar transacción</span>
+            </div>
           }
           @if (ipfsQrDataUrl()) {
             <div class="qr-item">
               <img [src]="ipfsQrDataUrl()" alt="QR IPFS" class="qr-img" />
+              <span class="qr-label">Documento en IPFS</span>
+            </div>
+          } @else if (ipfsQrFailed) {
+            <div class="qr-item qr-fallback">
+              <a class="qr-link mono" [href]="ipfsUrl" target="_blank" rel="noopener noreferrer">{{ ipfsUrl }}</a>
               <span class="qr-label">Documento en IPFS</span>
             </div>
           }
@@ -106,6 +116,14 @@
     </footer>
 
   </div>
+
+  <!-- Aviso si falla un QR (se oculta al imprimir) -->
+  @if (qrErrorMessage; as message) {
+    <div class="qr-error no-print" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      {{ message }}
+    </div>
+  }
 
   <!-- Botón de descarga (se oculta al imprimir) -->
   <div class="download-bar no-print">

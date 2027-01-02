@@ -236,6 +236,36 @@
   letter-spacing: 0.06em;
 }
 
+/* Enlace escrito que sustituye a un QR que no se pudo generar */
+.qr-fallback {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+}
+
+.qr-link {
+  font-size: 0.78rem;
+  color: var(--clr-primary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.qr-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #ffebee;
+  border: 1px solid #ef9a9a;
+  color: #c62828;
+  padding: 14px 20px;
+  margin-top: 16px;
+  font-size: 0.9rem;
+}
+
+.qr-error mat-icon {
+  flex-shrink: 0;
+}
+
 .cert-footer-note {
   font-size: 0.72rem;
   color: var(--clr-gray-500);
