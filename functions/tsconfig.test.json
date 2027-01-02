@@ -1,0 +1,10 @@
+{
+  // Compila la función junto con sus tests en lib-test/, aparte de lib/, que es lo que se despliega.
+  // `rootDir` es la carpeta del frontend porque un test compara las extensiones con las suyas.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "lib-test",
+    "rootDir": ".."
+  },
+  "include": ["src", "test"]
+}
