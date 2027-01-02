@@ -15,6 +15,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDividerModule } from '@angular/material/divider';
 import { Router } from '@angular/router';
 import { ContractService, type RegisterStep } from '../../core/services/contract.service';
+import { EnvService } from '../../core/services/env.service';
 import { MetaMaskService } from '../../core/services/metamask.service';
 import { PinataService, assertUploadSize, MAX_UPLOAD_LABEL } from '../../core/services/pinata.service';
 import { ACCEPT_ATTRIBUTE, assertAllowedFileType } from '../../core/models/allowed-file-types';
@@ -54,6 +55,7 @@ export class RegisterComponent {
   private readonly contract = inject(ContractService);
   private readonly pinata = inject(PinataService);
   private readonly normalizer = inject(TextNormalizer);
+  private readonly env = inject(EnvService);
   readonly metamask = inject(MetaMaskService);
 
   readonly publicationTypes = Object.entries(PUBLICATION_TYPE_LABELS).map(
@@ -343,10 +345,20 @@ export class RegisterComponent {
       return 'La transacción fue rechazada desde MetaMask.';
     if (msg.includes('insufficient funds'))
       return 'Fondos insuficientes para pagar el gas.';
+    // Va antes que el RPC: MetaMask usa el mismo código (-32002) para ambos casos y viem les pone
+    // el mismo título ("Requested resource not available"); solo cambia el detalle.
+    if (/already pending|already processing/i.test(msg))
+      return 'Ya hay una solicitud pendiente en MetaMask. Abre la extensión, respóndela e inténtalo de nuevo.';
     if (msg.includes('Requested resource not available') || msg.includes('returned too many errors'))
-      return 'El proveedor RPC de MetaMask no está disponible. Ve a MetaMask → Configuración → Redes → Sepolia y cambia el RPC URL a tu endpoint de Infura propio.';
+      return this.rpcUnavailableMessage();
     console.log(msg);
     return 'Error al registrar la publicación. Revisa la consola para más detalles.';
+  }
+
+  private rpcUnavailableMessage(): string {
+    if (this.env.isLocalNetwork)
+      return `El proveedor RPC de MetaMask no está disponible. Verifica que Hardhat esté corriendo en ${this.env.rpcUrl} y que la red ${this.env.networkName} de MetaMask use esa dirección.`;
+    return `El proveedor RPC de MetaMask no está disponible. Ve a MetaMask → Configuración → Redes → ${this.env.networkName} y cambia el RPC URL a tu endpoint de Infura propio.`;
   }
 
   get submitStatusLabel(): string {

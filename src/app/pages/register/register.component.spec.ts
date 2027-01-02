@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { ResourceUnavailableRpcError } from 'viem';
 import { RegisterComponent } from './register.component';
 import { ContractService, type RegisterStep } from '../../core/services/contract.service';
 import { EnvService } from '../../core/services/env.service';
@@ -845,7 +846,6 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
   });
 
   describe('errores del contrato', () => {
-    // El mensaje de RPC se prueba en Sepolia, la red que menciona (ver H5 en el plan de pruebas).
     const RPC_MESSAGE =
       'El proveedor RPC de MetaMask no está disponible. Ve a MetaMask → Configuración → Redes → Sepolia y cambia el RPC URL a tu endpoint de Infura propio.';
 
@@ -862,6 +862,38 @@ describe('RegisterComponent › formulario, wallet y envío', () => {
     ])('traduce "%s"', async (raw, expected) => {
       fillValidForm();
       register.mockRejectedValue(new Error(raw));
+
+      await component.submit();
+
+      expect(component.submitError()).toBe(expected);
+    });
+
+    it('en la red local, el mensaje de RPC indica revisar Hardhat y no menciona Sepolia ni Infura', async () => {
+      Object.assign(TestBed.inject(EnvService), {
+        isLocalNetwork: true,
+        networkName: 'Localhost',
+        rpcUrl: 'http://127.0.0.1:8545',
+      });
+      fillValidForm();
+      register.mockRejectedValue(new Error('RPC endpoint returned too many errors'));
+
+      await component.submit();
+
+      expect(component.submitError()).toBe(
+        'El proveedor RPC de MetaMask no está disponible. Verifica que Hardhat esté corriendo en http://127.0.0.1:8545 y que la red Localhost de MetaMask use esa dirección.',
+      );
+    });
+
+    // Errores reales de viem: el mismo -32002 de MetaMask, que solo se distingue por el detalle.
+    const PENDING_MESSAGE =
+      'Ya hay una solicitud pendiente en MetaMask. Abre la extensión, respóndela e inténtalo de nuevo.';
+    it.each([
+      ["Request of type 'wallet_switchEthereumChain' already pending for origin https://x. Please wait.", PENDING_MESSAGE],
+      ['Already processing eth_requestAccounts. Please wait.', PENDING_MESSAGE],
+      ['RPC endpoint returned too many errors, retrying in 0.5 minutes.', RPC_MESSAGE],
+    ])('con el código -32002 y el detalle "%s" muestra el mensaje correcto', async (detail, expected) => {
+      fillValidForm();
+      register.mockRejectedValue(new ResourceUnavailableRpcError(new Error(detail)));
 
       await component.submit();
 
